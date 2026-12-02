@@ -1,7 +1,8 @@
 param()
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
-if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'pi-workbench-target-msvc' }
+if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = 'E:\pi-workbench-build' }
+if (-not $env:CARGO_HOME) { $env:CARGO_HOME = 'E:\pi-workbench-cargo' }
 $task = if ($args.Count) { [string]$args[0] } else { 'build' }
 $rest = if ($args.Count -gt 1) { @($args[1..($args.Count-1)]) } else { @() }
 if ($rest.Count -gt 0 -and $rest[0] -eq '--') { $rest = @($rest | Select-Object -Skip 1) }

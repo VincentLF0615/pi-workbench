@@ -103,14 +103,16 @@ pi-workbench/
 pwsh -File tools\dev.ps1 build
 pwsh -File tools\dev.ps1 test
 pwsh -File tools\dev.ps1 lint
-pwsh -File tools\dev.ps1 bundle     # NSIS + MSI，产物在 %LOCALAPPDATA%\pi-workbench-target-msvc\release\bundle
+pwsh -File tools\dev.ps1 bundle     # NSIS + MSI，产物在 E:\pi-workbench-build\release\bundle
 pwsh -File tools\dev.ps1 smoke
 pwsh -File tools\dev.ps1 web           # vite dev server only
 pwsh -File tools\dev.ps1 app          # full Tauri desktop app
 pwsh -File tools\dev.ps1 clean        # 手动清理 Cargo 编译中间产物
 ```
 
-`build`、`test` 和 `bundle` **成功后**默认删除 `%LOCALAPPDATA%\pi-workbench-target-msvc` 中的 `build`、`deps`、`incremental`、`.fingerprint` 等可再生中间目录，保留目标目录根部的可执行文件以及 `release\bundle` 下的 NSIS/MSI 安装包。这样代价是下次编译需要重新生成依赖对象；调试 `app` 时不自动清理。
+`build`、`test` 和 `bundle` **成功后**默认删除 `E:\pi-workbench-build` 中的 `build`、`deps`、`incremental`、`.fingerprint` 等可再生中间目录，保留目标目录根部的可执行文件以及 `release\bundle` 下的 NSIS/MSI 安装包。这样代价是下次编译需要重新生成依赖对象；调试 `app` 时不自动清理。
+
+Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build`，将 Cargo 下载缓存放到 `E:\pi-workbench-cargo`，不再占用 C 盘的编译读写。可用 `CARGO_TARGET_DIR`、`CARGO_HOME` 显式覆盖；Rust 工具链、Workbench 安装目录和 Pi 用户数据不属于编译产物，仍由各自安装位置管理。
 
 清理不会删除源码、`node_modules`、内置 `vendor-pi`、已安装的 Workbench、Pi 配置/会话或自动更新缓存。设置 `PI_WORKBENCH_KEEP_BUILD_ARTIFACTS=1` 可暂时保留 Cargo 缓存以加速连续编译；也可单独运行 `pwsh -File tools\clean-build.ps1 -WhatIf` 预览释放空间。
 
@@ -175,7 +177,7 @@ pwsh -File tools\dev.ps1 clean        # 手动清理 Cargo 编译中间产物
 ## Windows 环境结论（踩过的坑，重要）
 
 1. **DSH 工作区是 Low 完整性标签**：`E:\default-workspace`（以及在里面新建的文件）带 `Mandatory Label\Low`。Windows 会把从这种文件启动的进程降到 Low 完整性，于是 pi 无法写 `%USERPROFILE%\.pi\agent`，启动时直接 `EPERM: mkdir ...\trust.json.lock`。
-   **解决**：构建产物放普通目录 —— `tools/dev.ps1` 已把 `CARGO_TARGET_DIR` 指到 `%LOCALAPPDATA%\pi-workbench-target-msvc`。打包后的应用从普通目录运行，不受影响。
+   **解决**：构建产物放普通目录 —— `tools/dev.ps1` 已把 `CARGO_TARGET_DIR` 指到 `E:\pi-workbench-build`。打包后的应用从普通目录运行，不受影响。
 2. **MSVC 是必须的**：Tauri 2 在 Windows 只支持 MSVC。本机已装：
    - VS BuildTools 2022（17.14）+ VCTools 14.44 + Win11 SDK 10.0.26100
    - `rustup default stable-x86_64-pc-windows-msvc`（rustc 1.100.0）
@@ -198,7 +200,7 @@ pwsh -File tools\dev.ps1 clean        # 手动清理 Cargo 编译中间产物
 pwsh -File tools\bundle.ps1
 ```
 
-产物位于 `%LOCALAPPDATA%\pi-workbench-target-msvc\release\bundle\`（可通过 `CARGO_TARGET_DIR` 覆盖）：
+产物位于 `E:\pi-workbench-build\release\bundle\`（可通过 `CARGO_TARGET_DIR` 覆盖）：
 
 - `nsis/Pi Workbench_0.1.1_x64-setup.exe`
 - `msi/Pi Workbench_0.1.1_x64_en-US.msi`

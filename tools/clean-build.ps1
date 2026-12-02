@@ -4,7 +4,7 @@ param(
     [string]$TargetDir = $(if ($env:CARGO_TARGET_DIR) {
         $env:CARGO_TARGET_DIR
     } else {
-        Join-Path $env:LOCALAPPDATA 'pi-workbench-target-msvc'
+        'E:\pi-workbench-build'
     })
 )
 $ErrorActionPreference = 'Stop'
@@ -23,7 +23,7 @@ if ($target -ne $target.TrimEnd('\')) {
 }
 $targetPrefix = $target.TrimEnd('\') + '\'
 $expectedDefault = [IO.Path]::GetFullPath(
-    (Join-Path $env:LOCALAPPDATA 'pi-workbench-target-msvc')
+    'E:\pi-workbench-build'
 ).TrimEnd('\')
 $marker = Join-Path $target '.rustc_info.json'
 $repoRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent)).TrimEnd('\')
