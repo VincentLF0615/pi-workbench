@@ -107,7 +107,12 @@ pwsh -File tools\dev.ps1 bundle     # NSIS + MSI，产物在 %LOCALAPPDATA%\pi-w
 pwsh -File tools\dev.ps1 smoke
 pwsh -File tools\dev.ps1 web           # vite dev server only
 pwsh -File tools\dev.ps1 app          # full Tauri desktop app
+pwsh -File tools\dev.ps1 clean        # 手动清理 Cargo 编译中间产物
 ```
+
+`build`、`test` 和 `bundle` **成功后**默认删除 `%LOCALAPPDATA%\pi-workbench-target-msvc` 中的 `build`、`deps`、`incremental`、`.fingerprint` 等可再生中间目录，保留目标目录根部的可执行文件以及 `release\bundle` 下的 NSIS/MSI 安装包。这样代价是下次编译需要重新生成依赖对象；调试 `app` 时不自动清理。
+
+清理不会删除源码、`node_modules`、内置 `vendor-pi`、已安装的 Workbench、Pi 配置/会话或自动更新缓存。设置 `PI_WORKBENCH_KEEP_BUILD_ARTIFACTS=1` 可暂时保留 Cargo 缓存以加速连续编译；也可单独运行 `pwsh -File tools\clean-build.ps1 -WhatIf` 预览释放空间。
 
 `pi-probe` 参数：`--cwd`、`--prompt`、`--session`、`--executable`、`--no-session`、`--json`、`--timeout`、`--arg`。
 
@@ -153,7 +158,8 @@ pwsh -File tools\dev.ps1 app          # full Tauri desktop app
   未知参数被忽略，`--help` / `--version` 不触发打开行为
 - **启动恢复**：`%APPDATA%\pi-workbench\settings.json` 记录 `last_project` 与 `open_sessions`；启动时优先命令行意图，否则重开上次的会话。关闭标签会同步移除记录
 - **pi 版本兼容**：解析 `pi --version`，与测试版本 `1.6.x` 比较；主版本不同或次版本更新时在顶部横幅提示
-- **内置 pi**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT），没有本机 pi 的用户开箱即用。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机托管安装（`~/.pi/agent`，升级优先）→ 安装包内置副本 → PATH。内置副本由 `tools\vendor-pi.ps1` 从 npm registry 拉取（`--ignore-scripts`，与官方安装流程一致），MIT 许可证原文随包分发
+- **内置 pi 与自动更新**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT），没有本机 pi 的用户开箱即用。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机官方托管安装（`~/.pi/agent`）→ 工作台托管副本 → 安装包内置副本 → PATH。使用内置副本时默认每 24 小时检查 npm latest，设置中可关闭或手动检查。
+- **更新安全与兼容性**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本或安装包内置副本，保留最近一个旧版本。现有会话不中途换进程，新会话使用新版；显式路径、环境变量和官方/PATH 安装永不自动替换。
 - **打包**：`tools\bundle.ps1` 产出 NSIS（当前用户安装，含简体中文）与 MSI
 
 ## 关键设计
@@ -201,7 +207,7 @@ pwsh -File tools\bundle.ps1
 
 ## 明确不做（本版范围外）
 
-插件 / live view 系统、内置 agent 逻辑、macOS / Linux 打包、自动更新、PTY 终端。
+插件 / live view 系统、内置 agent 逻辑、macOS / Linux 打包、Workbench 自身自动更新、PTY 终端。
 
 ## 已知限制
 

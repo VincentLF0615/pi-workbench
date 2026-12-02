@@ -4,6 +4,7 @@ pub mod commands;
 pub mod files;
 pub mod git;
 mod model_options;
+pub mod pi_updates;
 pub mod session;
 pub mod sessions;
 pub mod settings;
@@ -47,6 +48,7 @@ pub fn run() {
         .manage(Arc::clone(&state))
         .manage(Arc::clone(&startup))
         .setup(|app| {
+            pi_updates::initialize(app.handle().clone());
             // Keep the regular window usable if the OS cannot create a tray.
             if let Err(error) = tray::setup(app) {
                 eprintln!("Could not initialize the system tray: {error}");
@@ -55,6 +57,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::discover_pi,
+            commands::get_pi_update_status,
+            commands::check_pi_updates,
             commands::list_projects,
             commands::default_project_dir,
             commands::list_sessions_for,

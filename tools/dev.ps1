@@ -29,17 +29,37 @@ function Invoke-Npm([string[]]$Command) {
     try { & npm.cmd @Command; if ($LASTEXITCODE -ne 0) { throw "npm failed ($LASTEXITCODE)" } }
     finally { Pop-Location }
 }
+function Remove-BuildIntermediates {
+    if ($env:PI_WORKBENCH_KEEP_BUILD_ARTIFACTS -eq '1') { return }
+    & (Join-Path $PSScriptRoot 'clean-build.ps1') -TargetDir $env:CARGO_TARGET_DIR
+    if ($LASTEXITCODE -ne 0) { throw "Build cleanup failed ($LASTEXITCODE)" }
+}
 Push-Location $repoRoot
 try {
     switch ($task) {
-        'build' { Import-BuildEnvironment; Invoke-Cargo -Command @('build','--workspace','--locked') }
-        'test' { Import-BuildEnvironment; Invoke-Cargo -Command @('test','--workspace','--locked'); Invoke-Npm -Command @('test') }
+        'build' { Import-BuildEnvironment; Invoke-Cargo -Command @('build','--workspace','--locked'); Remove-BuildIntermediates }
+        'test' { Import-BuildEnvironment; Invoke-Cargo -Command @('test','--workspace','--locked'); Invoke-Npm -Command @('test'); Remove-BuildIntermediates }
         'lint' { Import-BuildEnvironment; Invoke-Cargo -Command @('fmt','--all','--check'); Invoke-Cargo -Command @('clippy','--workspace','--all-targets','--locked','--','-D','warnings') }
         'probe' { Import-BuildEnvironment; Invoke-Cargo -Command (@('run','-p','pi-probe','--')+$rest) }
         'smoke' { Import-BuildEnvironment; Invoke-Cargo -Command @('test','-p','pi-rpc','--test','real_pi','--','--ignored','--nocapture') }
         'web' { Invoke-Npm -Command @('run','dev') }
         'typecheck' { Invoke-Npm -Command @('run','typecheck') }
-        'bundle' { Import-BuildEnvironment; Invoke-Npm -Command @('run','tauri','build') }
+        'bundle' { Import-BuildEnvironment; Invoke-Npm -Command @('run','tauri','build'); Remove-BuildIntermediates }
+        'clean' {
+            if ($rest.Count -gt 0) {
+                if (
+                    $rest.Count -eq 2 -and
+                    $rest[0] -eq '-TargetDir' -and
+                    -not [string]::IsNullOrWhiteSpace($rest[1])
+                ) {
+                    & (Join-Path $PSScriptRoot 'clean-build.ps1') -TargetDir $rest[1]
+                } else {
+                    throw 'Usage: dev.ps1 clean -- -TargetDir <path>'
+                }
+            } else {
+                & (Join-Path $PSScriptRoot 'clean-build.ps1') -TargetDir $env:CARGO_TARGET_DIR
+            }
+        }
         'app' { Import-BuildEnvironment; Invoke-Npm -Command @('run','tauri','dev') }
         default { throw "Unknown task: $task" }
     }

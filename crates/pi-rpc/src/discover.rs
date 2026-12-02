@@ -6,11 +6,12 @@
 //! 2. `PI_EXECUTABLE`;
 //! 3. the managed install at `%USERPROFILE%\.pi\agent\bin\pi-launcher.js`,
 //!    launched through `node` so upgrades are picked up automatically;
-//! 4. the pi bundled with this app's installer (`vendor-pi/package`),
+//! 4. the self-updating copy managed by Pi Workbench;
+//! 5. the pi bundled with this app's installer (`vendor-pi/package`),
 //!    launched through `node`;
-//! 5. `pi.exe` on `PATH`;
-//! 6. `pi.cmd` on `PATH`, run through `cmd /C`;
-//! 7. the npm global shim.
+//! 6. `pi.exe` on `PATH`;
+//! 7. `pi.cmd` on `PATH`, run through `cmd /C`;
+//! 8. the npm global shim.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -76,6 +77,10 @@ pub fn discover(explicit: Option<&Path>) -> Result<LaunchSpec> {
         }
     }
 
+    if let Some(spec) = workbench_install() {
+        return Ok(spec);
+    }
+
     if let Some(spec) = bundled_install() {
         return Ok(spec);
     }
@@ -105,6 +110,54 @@ pub fn discover(explicit: Option<&Path>) -> Result<LaunchSpec> {
     Err(Error::NotFound(
         "no explicit path, PI_EXECUTABLE, ~/.pi/agent/bin/pi-launcher.js, or pi on PATH".into(),
     ))
+}
+
+fn workbench_install() -> Option<LaunchSpec> {
+    let node = resolve_node()?;
+    let cli = workbench_cli()?;
+    Some(LaunchSpec {
+        kind: LaunchKind::NodeLauncher {
+            node,
+            launcher: cli.clone(),
+        },
+        source: format!("Pi Workbench managed ({})", cli.display()),
+    })
+}
+
+/// The active, verified update owned by Pi Workbench, if one is installed.
+/// The explicit override makes discovery testable without touching user data.
+pub fn workbench_cli() -> Option<PathBuf> {
+    let root = std::env::var_os("PI_WORKBENCH_MANAGED_PI_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .map(|dir| dir.join("pi-workbench").join("pi"))
+        })?;
+    workbench_cli_at(&root)
+}
+
+pub fn workbench_cli_at(root: &Path) -> Option<PathBuf> {
+    let valid = std::fs::read_to_string(root.join("current/package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|manifest| {
+            manifest.get("name").and_then(serde_json::Value::as_str)
+                == Some("@earendil-works/pi-coding-agent")
+                && manifest
+                    .get("version")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|version| !version.is_empty())
+        });
+    if !valid {
+        return None;
+    }
+    let cli = root
+        .join("current")
+        .join("dist")
+        .join("bundle")
+        .join("cli.js");
+    cli.is_file().then_some(cli)
 }
 
 fn spec_from_path(path: &Path) -> Result<LaunchSpec> {
@@ -182,7 +235,7 @@ fn resource_bases() -> Vec<PathBuf> {
     bases
 }
 
-fn resolve_node() -> Option<PathBuf> {
+pub fn resolve_node() -> Option<PathBuf> {
     if let Some(path) = which(&["node.exe", "node"]) {
         return Some(path);
     }
@@ -241,5 +294,23 @@ mod tests {
             LaunchKind::CmdScript(path) => assert!(path.is_file()),
         }
         assert!(program.is_file() || program.as_os_str() == "cmd.exe");
+    }
+
+    #[test]
+    fn workbench_requires_a_complete_active_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(workbench_cli_at(dir.path()), None);
+
+        let cli = dir.path().join("current/dist/bundle/cli.js");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "// pi").unwrap();
+        std::fs::write(
+            dir.path().join("current/package.json"),
+            r#"{"name":"@earendil-works/pi-coding-agent","version":"1.7.0"}"#,
+        )
+        .unwrap();
+        assert_eq!(workbench_cli_at(dir.path()), Some(cli));
+        std::fs::write(dir.path().join("current/package.json"), "{}").unwrap();
+        assert_eq!(workbench_cli_at(dir.path()), None);
     }
 }

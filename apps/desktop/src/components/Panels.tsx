@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import piMark from "../assets/pi-mark.png";
 import { useDialogFocus } from "../lib/useDialogFocus";
 
-import type { SessionEntry, SlashCommand } from "../lib/types";
+import type { PiUpdateStatus, SessionEntry, SlashCommand } from "../lib/types";
 
 /** A node of the session tree, with a tolerant shape for pi's optional fields. */
 type TreeChild = {
@@ -383,6 +383,8 @@ export function SettingsDialog({
   settings,
   settingsPath,
   piVersion,
+  piUpdate,
+  onCheckPiUpdates,
   onChange,
   onClose,
 }: {
@@ -396,9 +398,12 @@ export function SettingsDialog({
     expandTools: boolean;
     logLevel: string;
     minimizeToTray: boolean;
+    autoUpdatePi: boolean;
   };
   settingsPath: string | null;
   piVersion?: string | null;
+  piUpdate: PiUpdateStatus | null;
+  onCheckPiUpdates: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onClose: () => void;
 }) {
@@ -573,6 +578,54 @@ export function SettingsDialog({
           <p className="setting-note">
             收起后任务继续运行。点击托盘图标恢复，右键菜单可退出；关闭窗口仍会退出应用。
           </p>
+
+          <label className="setting-row">
+            <span className="setting-label">自动更新 Pi</span>
+            <div className="setting-control">
+              <span className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={settings.autoUpdatePi}
+                  onChange={(event) =>
+                    onChange({ autoUpdatePi: event.target.checked })
+                  }
+                />
+                <span className="toggle-track" aria-hidden="true" />
+              </span>
+            </div>
+          </label>
+          <div className="setting-note">
+            每 24
+            小时检查一次。仅更新工作台托管副本，不覆盖本机安装；正在进行的会话不受影响。
+            {piUpdate?.managed && piUpdate.currentVersion
+              ? ` 托管版本：${piUpdate.currentVersion}。`
+              : ""}
+          </div>
+          <div className="setting-row">
+            <span className="setting-label">Pi 更新</span>
+            <div className="setting-control">
+              <button
+                type="button"
+                className="btn"
+                disabled={
+                  piUpdate?.phase === "checking" ||
+                  piUpdate?.phase === "downloading"
+                }
+                onClick={onCheckPiUpdates}
+              >
+                {piUpdate?.phase === "checking"
+                  ? "正在检查…"
+                  : piUpdate?.phase === "downloading"
+                    ? "正在下载并验证…"
+                    : "检查更新"}
+              </button>
+            </div>
+          </div>
+          {piUpdate?.message && (
+            <p className="setting-note" role="status">
+              {piUpdate.message}
+            </p>
+          )}
 
           <section className="about-brand" aria-label="关于 Pi Workbench">
             <img src={piMark} alt="Pi Workbench 图标" />

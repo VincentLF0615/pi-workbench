@@ -318,6 +318,18 @@ export interface PiInstall {
   error?: string;
 }
 
+export interface PiUpdateStatus {
+  enabled: boolean;
+  managed: boolean;
+  source: string;
+  currentVersion?: string | null;
+  latestVersion?: string | null;
+  updateAvailable: boolean;
+  phase: "idle" | "checking" | "downloading" | "error";
+  lastCheckedAt?: number | null;
+  message?: string | null;
+}
+
 export interface SessionStats {
   sessionFile?: string;
   sessionId?: string;
@@ -454,6 +466,7 @@ export interface Settings {
   expandTools: boolean;
   logLevel: string;
   minimizeToTray: boolean;
+  autoUpdatePi: boolean;
 }
 
 /** One entry from `git status`. */

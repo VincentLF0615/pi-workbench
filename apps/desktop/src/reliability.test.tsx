@@ -46,6 +46,8 @@ const mocks = vi.hoisted(() => ({
   api: {
     setWindowTitle: vi.fn(),
     discoverPi: vi.fn(),
+    getPiUpdateStatus: vi.fn(),
+    checkPiUpdates: vi.fn(),
     listProjects: vi.fn(),
     getSettings: vi.fn(),
     settingsLocation: vi.fn(),
@@ -101,6 +103,7 @@ vi.mock("./lib/api", () => ({
     };
   },
   onOpenRequest: () => () => {},
+  onPiUpdated: () => () => {},
 }));
 import App from "./App";
 import { Composer, ExtensionDialogs } from "./components/Composer";
@@ -150,6 +153,7 @@ const settings: Settings = {
   expandTools: false,
   logLevel: "info",
   minimizeToTray: false,
+  autoUpdatePi: true,
 };
 
 beforeEach(() => {
@@ -159,6 +163,22 @@ beforeEach(() => {
   externalMocks.open.mockResolvedValue(undefined);
   mocks.api.setWindowTitle.mockResolvedValue(undefined);
   mocks.api.discoverPi.mockResolvedValue({ found: true, version: "1.6.0" });
+  mocks.api.getPiUpdateStatus.mockResolvedValue({
+    enabled: true,
+    managed: false,
+    source: "bundled",
+    updateAvailable: false,
+    phase: "idle",
+  });
+  mocks.api.checkPiUpdates.mockResolvedValue({
+    enabled: true,
+    managed: true,
+    source: "Pi Workbench managed",
+    currentVersion: "1.7.0",
+    latestVersion: "1.7.0",
+    updateAvailable: false,
+    phase: "idle",
+  });
   mocks.api.listProjects.mockResolvedValue([]);
   mocks.api.getSettings.mockResolvedValue(settings);
   mocks.api.settingsLocation.mockResolvedValue("test-settings");

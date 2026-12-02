@@ -802,10 +802,13 @@ export default function App() {
               expandTools: false,
               logLevel: "info",
               minimizeToTray: true,
+              autoUpdatePi: true,
             }
           }
           settingsPath={store.settingsPath}
           piVersion={install?.version}
+          piUpdate={store.piUpdate}
+          onCheckPiUpdates={() => void store.checkPiUpdates()}
           onChange={(patch) => void store.updateSettings(patch)}
           onClose={() => setSettingsOpen(false)}
         />

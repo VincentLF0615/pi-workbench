@@ -6,6 +6,7 @@ import {
   onToasts,
   onSessionOpened,
   onSessionSnapshot,
+  onPiUpdated,
 } from "./api";
 import {
   applyEvent,
@@ -18,6 +19,7 @@ import { notifyTurnFinished } from "./notify";
 import { messageText } from "./types";
 import type {
   PiBatch,
+  PiUpdateStatus,
   PiQueues,
   PiState,
   SessionFileInfo,
@@ -151,6 +153,8 @@ export interface UseSessionsResult {
   settings: Settings | null;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   settingsPath: string | null;
+  piUpdate: PiUpdateStatus | null;
+  checkPiUpdates: () => Promise<void>;
   /** How the installed pi compares to the tested version. */
   compatibility: PiCompatibility | null;
 }
@@ -217,6 +221,7 @@ export function useSessions(): UseSessionsResult {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [install, setInstall] = useState<UseSessionsResult["install"]>(null);
+  const [piUpdate, setPiUpdate] = useState<PiUpdateStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const toastSeq = useRef(0);
@@ -312,17 +317,46 @@ export function useSessions(): UseSessionsResult {
     return () => window.clearInterval(timer);
   }, []);
 
+  const refreshPi = useCallback(async () => {
+    const [found, update] = await Promise.all([
+      api.discoverPi(),
+      api.getPiUpdateStatus().catch(() => null),
+    ]);
+    setInstall(found);
+    setPiUpdate(update);
+  }, []);
+
+  useEffect(() => onPiUpdated(() => void refreshPi()), [refreshPi]);
+
+  const checkPiUpdates = useCallback(async () => {
+    setPiUpdate((current) =>
+      current ? { ...current, phase: "checking", message: null } : current,
+    );
+    try {
+      setPiUpdate(await api.checkPiUpdates());
+      setInstall(await api.discoverPi());
+    } catch (cause) {
+      setPiUpdate((current) =>
+        current
+          ? { ...current, phase: "error", message: String(cause) }
+          : current,
+      );
+    }
+  }, []);
+
   // Boot: discover pi and list known projects.
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [found, groups] = await Promise.all([
+        const [found, groups, update] = await Promise.all([
           api.discoverPi(),
           api.listProjects(),
+          api.getPiUpdateStatus().catch(() => null),
         ]);
         if (!alive) return;
         setInstall(found);
+        setPiUpdate(update);
         setProjects(
           groups.map((group) => ({
             cwd: group.cwd,
@@ -971,7 +1005,11 @@ export function useSessions(): UseSessionsResult {
           api.settingsLocation(),
         ]);
         if (!alive) return;
-        setSettings({ ...defaultSettings, ...loaded });
+        const next = { ...defaultSettings, ...loaded };
+        setSettings(next);
+        setPiUpdate((current) =>
+          current ? { ...current, enabled: next.autoUpdatePi } : current,
+        );
         setSettingsPath(location);
       } catch (cause) {
         if (alive) setError(String(cause));
@@ -983,6 +1021,11 @@ export function useSessions(): UseSessionsResult {
   }, []);
 
   const updateSettings = useCallback(async (patchValue: Partial<Settings>) => {
+    if (patchValue.autoUpdatePi !== undefined) {
+      setPiUpdate((current) =>
+        current ? { ...current, enabled: patchValue.autoUpdatePi! } : current,
+      );
+    }
     setSettings((current) => {
       const next = { ...(current ?? defaultSettings), ...patchValue };
       return next;
@@ -1083,6 +1126,8 @@ export function useSessions(): UseSessionsResult {
     settings,
     updateSettings,
     settingsPath,
+    piUpdate,
+    checkPiUpdates,
     compatibility,
   };
 }
@@ -1098,6 +1143,7 @@ const defaultSettings: Settings = {
   expandTools: false,
   logLevel: "info",
   minimizeToTray: true,
+  autoUpdatePi: true,
 };
 
 /**

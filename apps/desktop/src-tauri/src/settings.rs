@@ -45,6 +45,8 @@ pub struct Settings {
     pub log_level: String,
     /// Hide the window in the system tray when the minimize button is used.
     pub minimize_to_tray: bool,
+    /// Keep the workbench-managed fallback Pi current, once per day.
+    pub auto_update_pi: bool,
 }
 
 impl Default for Settings {
@@ -60,6 +62,7 @@ impl Default for Settings {
             expand_tools: false,
             log_level: "info".to_string(),
             minimize_to_tray: true,
+            auto_update_pi: true,
         }
     }
 }
@@ -121,6 +124,7 @@ mod tests {
         assert_eq!(parsed.font_size, 14);
         assert_eq!(parsed.sidebar_width, 300);
         assert!(parsed.open_sessions.is_empty());
+        assert!(parsed.auto_update_pi);
     }
 
     #[test]
@@ -191,5 +195,12 @@ mod tests {
         let loaded = load_from(&path);
         assert_eq!(loaded.theme, "parchment");
         assert_eq!(loaded.dock_width, 440);
+    }
+
+    #[test]
+    fn pi_auto_update_can_be_disabled_in_a_partial_file() {
+        let parsed: Settings = serde_json::from_str(r#"{"autoUpdatePi":false}"#).unwrap();
+        assert!(!parsed.auto_update_pi);
+        assert_eq!(parsed.theme, "light");
     }
 }

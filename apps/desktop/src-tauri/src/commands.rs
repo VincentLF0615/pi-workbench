@@ -39,15 +39,16 @@ pub async fn discover_pi() -> Result<PiInstall, String> {
         .map_err(|e| e.to_string())
 }
 
-fn discover_pi_blocking() -> PiInstall {
+pub(crate) fn discover_pi_blocking() -> PiInstall {
     match pi_rpc::discover::discover(None) {
         Ok(spec) => {
             let (program, _) = spec.program();
+            let version = version_of(Some(&spec));
             PiInstall {
                 found: true,
                 source: Some(spec.source.clone()),
                 executable: Some(program.to_string_lossy().to_string()),
-                version: pi_version(),
+                version,
                 error: None,
             }
         }
@@ -61,9 +62,9 @@ fn discover_pi_blocking() -> PiInstall {
     }
 }
 
-/// Read pi's version with a short lived `--version` process.
-fn pi_version() -> Option<String> {
-    let spec = pi_rpc::discover::discover(None).ok()?;
+/// Read a discovered pi's version with a short lived `--version` process.
+pub(crate) fn version_of(spec: Option<&pi_rpc::discover::LaunchSpec>) -> Option<String> {
+    let spec = spec?;
     let (program, prefix) = spec.program();
     let mut command = std::process::Command::new(program);
     command.args(prefix);
@@ -93,6 +94,22 @@ fn pi_version() -> Option<String> {
     let text = String::from_utf8_lossy(&output.stdout);
     let line = text.lines().find(|line| !line.trim().is_empty())?;
     Some(line.trim().to_string())
+}
+
+#[tauri::command]
+pub fn get_pi_update_status(
+    state: State<'_, Arc<crate::pi_updates::PiUpdateState>>,
+) -> crate::pi_updates::PiUpdateStatus {
+    state.get()
+}
+
+#[tauri::command]
+pub async fn check_pi_updates(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<crate::pi_updates::PiUpdateState>>,
+) -> Result<crate::pi_updates::PiUpdateStatus, String> {
+    let state = Arc::clone(state.inner());
+    crate::pi_updates::run(app, state, true).await
 }
 
 #[tauri::command]
@@ -595,8 +612,22 @@ pub fn get_settings() -> crate::settings::Settings {
 
 /// Write the app's own settings.
 #[tauri::command]
-pub fn save_settings(settings: crate::settings::Settings) -> Result<(), String> {
-    crate::settings::save(&settings)
+pub fn save_settings(
+    app: tauri::AppHandle,
+    update_state: State<'_, Arc<crate::pi_updates::PiUpdateState>>,
+    settings: crate::settings::Settings,
+) -> Result<(), String> {
+    let was_enabled = update_state.get().enabled;
+    crate::settings::save(&settings)?;
+    update_state.set_enabled(settings.auto_update_pi);
+    if settings.auto_update_pi && !was_enabled {
+        tauri::async_runtime::spawn(crate::pi_updates::run(
+            app,
+            Arc::clone(update_state.inner()),
+            false,
+        ));
+    }
+    Ok(())
 }
 
 /// Temporary diagnostic channel: append a line to a log file.

@@ -12,6 +12,7 @@ import type {
   GitStatus,
   PiBatch,
   PiInstall,
+  PiUpdateStatus,
   PiMessage,
   PiModel,
   PiState,
@@ -34,6 +35,7 @@ export type {
   GitStatus,
   PiBatch,
   PiInstall,
+  PiUpdateStatus,
   ProjectGroupInfo,
   PiMessage,
   PiState,
@@ -56,6 +58,8 @@ export const api = {
   minimizeToTray: () => call<void>("minimize_to_tray"),
   setWindowTitle: (title: string) => getCurrentWindow().setTitle(title),
   discoverPi: () => call<PiInstall>("discover_pi"),
+  getPiUpdateStatus: () => call<PiUpdateStatus>("get_pi_update_status"),
+  checkPiUpdates: () => call<PiUpdateStatus>("check_pi_updates"),
 
   listProjects: () => call<ProjectGroupInfo[]>("list_projects"),
   defaultProjectDir: () => call<string>("default_project_dir"),
@@ -207,6 +211,10 @@ export function onPiEvents(handler: (batch: PiBatch) => void): UnlistenFn {
 
 export function onOpenRequest(handler: () => void): UnlistenFn {
   return subscribe("pi-workbench:open-request", handler);
+}
+
+export function onPiUpdated(handler: () => void): UnlistenFn {
+  return subscribe("pi-workbench:pi-updated", handler);
 }
 
 /** Transient error toasts from the backend. */
