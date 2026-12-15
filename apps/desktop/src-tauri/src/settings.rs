@@ -47,6 +47,30 @@ pub struct Settings {
     pub minimize_to_tray: bool,
     /// Keep the workbench-managed fallback Pi current, once per day.
     pub auto_update_pi: bool,
+    /// Optional pi installations, each used by the projects listed on it.
+    pub pi_setups: Vec<PiSetup>,
+}
+
+/// One named pi installation. Paths are stored as the user typed them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PiSetup {
+    pub name: String,
+    /// Becomes `PI_CODING_AGENT_DIR` for sessions launched from this setup.
+    pub agent_dir: String,
+    /// Empty means the usual discovery (`pi` on PATH, then the bundled copy).
+    pub executable: String,
+    pub args: Vec<String>,
+    pub env: Vec<SetupEnv>,
+    /// Project directories that should launch with this setup.
+    pub projects: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SetupEnv {
+    pub key: String,
+    pub value: String,
 }
 
 impl Default for Settings {
@@ -63,6 +87,7 @@ impl Default for Settings {
             log_level: "info".to_string(),
             minimize_to_tray: true,
             auto_update_pi: true,
+            pi_setups: Vec::new(),
         }
     }
 }
@@ -202,5 +227,18 @@ mod tests {
         let parsed: Settings = serde_json::from_str(r#"{"autoUpdatePi":false}"#).unwrap();
         assert!(!parsed.auto_update_pi);
         assert_eq!(parsed.theme, "light");
+        assert!(parsed.pi_setups.is_empty());
+    }
+
+    #[test]
+    fn pi_setups_round_trip() {
+        let parsed: Settings = serde_json::from_str(
+            r#"{"piSetups":[{"name":"lab","agentDir":"E:\\agents\\lab","projects":["E:\\work"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.pi_setups[0].name, "lab");
+        assert_eq!(parsed.pi_setups[0].agent_dir, "E:\\agents\\lab");
+        let saved = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(saved["piSetups"][0]["projects"][0], "E:\\work");
     }
 }

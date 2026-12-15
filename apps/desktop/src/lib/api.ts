@@ -6,6 +6,7 @@ import type {
   AbortResult,
   BranchResult,
   ImageContent,
+  SearchHit,
   SessionSnapshot,
   FileNode,
   GitFile,
@@ -60,6 +61,8 @@ export const api = {
   discoverPi: () => call<PiInstall>("discover_pi"),
   getPiUpdateStatus: () => call<PiUpdateStatus>("get_pi_update_status"),
   checkPiUpdates: () => call<PiUpdateStatus>("check_pi_updates"),
+  applyPiUpdate: () => call<PiUpdateStatus>("apply_pi_update"),
+  installPi: () => call<PiUpdateStatus>("install_pi"),
 
   listProjects: () => call<ProjectGroupInfo[]>("list_projects"),
   defaultProjectDir: () => call<string>("default_project_dir"),
@@ -145,6 +148,14 @@ export const api = {
   getSlashCommands: (sessionId: string) =>
     call<{ commands: SlashCommand[] }>("get_commands", { sessionId }),
 
+  navigateSession: (sessionId: string, entryId: string) =>
+    call<SessionSnapshot>("navigate_session", { sessionId, entryId }),
+  searchSessions: (request: {
+    query: string;
+    caseSensitive?: boolean;
+    wholeWord?: boolean;
+    regex?: boolean;
+  }) => call<SearchHit[]>("search_sessions", { request }),
   forkSession: (sessionId: string, entryId: string) =>
     call<BranchResult>("fork_session", { sessionId, entryId }),
   cloneSession: (sessionId: string) =>
@@ -217,6 +228,13 @@ export function onPiUpdated(handler: () => void): UnlistenFn {
   return subscribe("pi-workbench:pi-updated", handler);
 }
 
+/** Live status transitions from the backend update checker. */
+export function onPiUpdateStatus(
+  handler: (status: PiUpdateStatus) => void,
+): UnlistenFn {
+  return subscribe<PiUpdateStatus>("pi-workbench:pi-update-status", handler);
+}
+
 /** Transient error toasts from the backend. */
 export function onToasts(
   handler: (sessionId: string, message: string) => void,
@@ -231,9 +249,4 @@ export function onSessionOpened(
   handler: (info: SessionInfo) => void,
 ): UnlistenFn {
   return subscribe("pi://session-opened", handler);
-}
-export function onSessionSnapshot(
-  handler: (snapshot: SessionSnapshot) => void,
-): UnlistenFn {
-  return subscribe("pi://session-snapshot", handler);
 }

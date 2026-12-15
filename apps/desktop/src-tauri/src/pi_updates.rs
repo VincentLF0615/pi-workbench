@@ -26,6 +26,9 @@ const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
 pub struct PiUpdateStatus {
     pub enabled: bool,
     pub managed: bool,
+    /// True when the active pi belongs to the user (official install, PATH or
+    /// npm global). The workbench detects updates but never rewrites it.
+    pub external: bool,
     pub source: String,
     pub current_version: Option<String>,
     pub latest_version: Option<String>,
@@ -52,7 +55,7 @@ impl PiUpdateState {
         self.inner.lock().unwrap().clone()
     }
 
-    fn patch(&self, patch: impl FnOnce(&mut PiUpdateStatus)) {
+    pub(crate) fn patch(&self, patch: impl FnOnce(&mut PiUpdateStatus)) {
         let mut status = self.inner.lock().unwrap();
         patch(&mut status);
     }
@@ -62,11 +65,18 @@ impl PiUpdateState {
     }
 }
 
+/// Push the current status to every open window so the toolbar can follow
+/// background checks without polling.
+pub fn emit_status(app: &tauri::AppHandle, state: &PiUpdateState) {
+    let _ = app.emit("pi-workbench:pi-update-status", state.get());
+}
+
 #[cfg(test)]
 fn test_state() -> PiUpdateState {
     PiUpdateState::new(PiUpdateStatus {
         enabled: true,
         managed: true,
+        external: false,
         source: "Pi Workbench managed".into(),
         current_version: None,
         latest_version: None,
@@ -78,7 +88,7 @@ fn test_state() -> PiUpdateState {
     })
 }
 
-fn externally_managed(source: &str) -> bool {
+pub(crate) fn externally_managed(source: &str) -> bool {
     !(source.starts_with("Pi Workbench managed")
         || source.starts_with("bundled")
         || source == "未发现 Pi")
@@ -100,18 +110,12 @@ pub fn managed_root() -> Result<PathBuf, String> {
 }
 
 pub fn initialize(app: tauri::AppHandle) {
-    let source = pi_rpc::discover::discover(None)
-        .map(|spec| spec.source)
-        .unwrap_or_else(|_| "未发现 Pi".into());
-    let managed = source.starts_with("Pi Workbench managed");
-    let current_version = if managed {
-        installed_version(&managed_root().unwrap_or_default())
-    } else {
-        crate::commands::version_of(pi_rpc::discover::discover(None).ok().as_ref())
-    };
+    let (source, managed, external, current_version) = current_install();
+    let enabled = crate::settings::load().auto_update_pi;
     let state = Arc::new(PiUpdateState::new(PiUpdateStatus {
-        enabled: crate::settings::load().auto_update_pi,
+        enabled,
         managed,
+        external,
         source: source.clone(),
         current_version,
         latest_version: None,
@@ -119,22 +123,55 @@ pub fn initialize(app: tauri::AppHandle) {
         downloaded: false,
         phase: "idle".into(),
         last_checked_at: None,
-        message: None,
+        message: external
+            .then(|| "当前 Pi 由本机安装或显式路径管理，工作台只检查更新，不会替换它".to_string()),
     }));
     app.manage(Arc::clone(&state));
 
-    let eligible = !externally_managed(&source);
-    if state.get().enabled && eligible {
+    // No pi at all (or only the installer's bundled copy): bootstrap the
+    // verified workbench-managed release even when periodic checks were turned
+    // off, because otherwise the workbench cannot start a session at all.
+    let bootstrap = !external
+        && pi_rpc::discover::workbench_cli().is_none()
+        && pi_rpc::discover::resolve_node().is_some();
+    if enabled || bootstrap {
         tauri::async_runtime::spawn(async move {
             // Let initial project/session restoration win the first IPC turns.
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            let delay = if bootstrap { 800 } else { 2_000 };
+            tokio::time::sleep(Duration::from_millis(delay)).await;
             let _ = run(app, state, false).await;
         });
-    } else if !eligible {
-        state.patch(|status| {
-            status.message = Some("当前 Pi 由本机安装或显式路径管理，工作台不会替换它".into());
-        });
     }
+}
+
+/// Re-read the active pi installation after an external install/update finished.
+pub fn reconcile(app: &tauri::AppHandle, state: &PiUpdateState) -> PiUpdateStatus {
+    let (source, managed, external, current_version) = current_install();
+    state.patch(|status| {
+        status.source = source;
+        status.managed = managed;
+        status.external = external;
+        status.current_version = current_version;
+    });
+    emit_status(app, state);
+    state.get()
+}
+
+fn current_install() -> (String, bool, bool, Option<String>) {
+    let spec = pi_rpc::discover::discover(None).ok();
+    let source = spec
+        .as_ref()
+        .map(|spec| spec.source.clone())
+        .unwrap_or_else(|| "未发现 Pi".into());
+    let managed = source.starts_with("Pi Workbench managed");
+    let external = externally_managed(&source);
+    let current_version = if managed {
+        installed_version(&managed_root().unwrap_or_default())
+            .or_else(|| crate::commands::version_of(spec.as_ref()))
+    } else {
+        crate::commands::version_of(spec.as_ref())
+    };
+    (source, managed, external, current_version)
 }
 
 pub async fn run(
@@ -142,55 +179,61 @@ pub async fn run(
     state: Arc<PiUpdateState>,
     manual: bool,
 ) -> Result<PiUpdateStatus, String> {
-    {
+    let (current_hint, external) = {
         let mut status = state.inner.lock().unwrap();
-        if !manual && !status.enabled {
+        let bootstrapping = !status.external && pi_rpc::discover::workbench_cli().is_none();
+        if !manual && !status.enabled && !bootstrapping {
             return Ok(status.clone());
         }
-        if status.phase == "checking" || status.phase == "downloading" {
+        if matches!(
+            status.phase.as_str(),
+            "checking" | "downloading" | "installing"
+        ) {
             return Err("Pi 更新任务已在运行".into());
-        }
-        if externally_managed(&status.source) {
-            status.phase = "idle".into();
-            status.message =
-                Some("当前 Pi 由本机安装或显式路径管理，请使用它自己的更新方式".into());
-            return Ok(status.clone());
         }
         status.phase = "checking".into();
         status.downloaded = false;
         status.message = None;
-    }
+        (status.current_version.clone(), status.external)
+    };
+    emit_status(&app, &state);
 
     let result = tauri::async_runtime::spawn_blocking({
         let state = Arc::clone(&state);
-        move || update_blocking(&state, manual)
+        let app = app.clone();
+        move || update_blocking(&state, manual, current_hint, external, Some(&app))
     })
-    .await
-    .map_err(|error| {
-        state.patch(|status| {
-            status.phase = "error".into();
-            status.message = Some(error.to_string());
-        });
-        error.to_string()
-    })?;
+    .await;
+    let result = match result {
+        Ok(result) => result,
+        Err(error) => {
+            let message = error.to_string();
+            state.patch(|status| {
+                status.phase = "error".into();
+                status.message = Some(message.clone());
+            });
+            emit_status(&app, &state);
+            return Err(message);
+        }
+    };
 
     match result {
         Ok(updated) => {
             let downloaded = state.get().downloaded;
+            let install = crate::commands::discover_pi_blocking();
             state.patch(|status| {
                 status.phase = "idle".into();
                 status.last_checked_at = Some(now());
                 status.message = updated;
-            });
-            let install = crate::commands::discover_pi_blocking();
-            state.patch(|status| {
                 status.managed = install
                     .source
                     .as_deref()
                     .is_some_and(|source| source.starts_with("Pi Workbench managed"));
+                status.external = install.source.as_deref().is_some_and(externally_managed);
                 status.current_version = install.version;
                 status.source = install.source.unwrap_or(status.source.clone());
             });
+            emit_status(&app, &state);
             if downloaded {
                 let _ = app.emit("pi-workbench:pi-updated", ());
             }
@@ -202,28 +245,45 @@ pub async fn run(
                 status.last_checked_at = Some(now());
                 status.message = Some(error.clone());
             });
+            emit_status(&app, &state);
             Err(error)
         }
     }
 }
 
-fn update_blocking(state: &PiUpdateState, manual: bool) -> Result<Option<String>, String> {
+fn update_blocking(
+    state: &PiUpdateState,
+    manual: bool,
+    current_hint: Option<String>,
+    external: bool,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Option<String>, String> {
     let root = managed_root()?;
-    update_blocking_at(state, manual, &root)
+    update_blocking_at(state, manual, &root, current_hint, external, app)
 }
 
 fn update_blocking_at(
     state: &PiUpdateState,
     manual: bool,
     root: &Path,
+    current_hint: Option<String>,
+    external: bool,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Option<String>, String> {
     state.patch(|status| status.downloaded = false);
     let root = root.to_path_buf();
     let metadata = last_check_path(&root);
-    if !manual && !should_check(&metadata) {
+    let managed_current = installed_version(&root);
+    // Never let yesterday's timestamp hide a missing installation: after a
+    // fresh install (or a failed download) the first launch must bootstrap.
+    let bootstrap = current_hint.is_none() || (!external && managed_current.is_none());
+    if !manual && !bootstrap && !should_check(&metadata) {
         state.patch(|status| {
             status.message = Some("今日已检查，将在下次启动时再次检查".into());
         });
+        if let Some(app) = app {
+            emit_status(app, state);
+        }
         return Ok(None);
     }
 
@@ -234,23 +294,44 @@ fn update_blocking_at(
         .build()
         .map_err(|error| error.to_string())?;
     let release = latest_release(&client)?;
-    let current = installed_version(&root);
-    let update_available = current.as_deref().is_none_or(|version| {
-        semver::Version::parse(version)
-            .map(|current| {
-                semver::Version::parse(&release.version).is_ok_and(|latest| latest > current)
-            })
-            .unwrap_or(true)
-    });
-    let complete = current.is_some()
+    let current = if external {
+        current_hint.clone()
+    } else {
+        managed_current.clone().or(current_hint.clone())
+    };
+    // Metadata is checked for every install source. Only the download step is
+    // restricted to workbench-owned (or bundled/absent) installations.
+    let complete = managed_current.is_some()
         && ["dist/bundle/cli.js", "dist/cli.js", "dist/rpc-entry.js"]
             .iter()
             .all(|entry| root.join("current").join(entry).is_file());
-    let newer = update_available || !complete;
+    let plan = plan_update(&release.version, current.as_deref(), external, complete);
+    let update_available = plan.update_available;
+    let newer = plan.download;
     state.patch(|status| {
         status.latest_version = Some(release.version.clone());
         status.update_available = update_available;
     });
+    if let Some(app) = app {
+        emit_status(app, state);
+    }
+
+    if external {
+        save_last_check(&metadata)?;
+        return Ok(Some(if update_available {
+            format!(
+                "发现 Pi 新版本 {}（当前 {}）· 可在设置中运行 pi update 更新",
+                release.version,
+                current.as_deref().unwrap_or("未知")
+            )
+        } else {
+            format!(
+                "Pi 当前已是最新版本 {}（npm latest：{}）",
+                current.as_deref().unwrap_or("未知"),
+                release.version
+            )
+        }));
+    }
 
     if !newer {
         save_last_check(&metadata)?;
@@ -265,6 +346,9 @@ fn update_blocking_at(
     }
 
     state.patch(|status| status.phase = "downloading".into());
+    if let Some(app) = app {
+        emit_status(app, state);
+    }
     let archive = download(&client, &release)?;
     let parent = root.parent().ok_or("Pi 托管目录无效")?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -280,11 +364,82 @@ fn update_blocking_at(
     state.patch(|status| {
         status.downloaded = true;
         status.update_available = false;
+        status.current_version = Some(release.version.clone());
     });
+    if let Some(app) = app {
+        emit_status(app, state);
+    }
     Ok(Some(format!(
         "Pi 已更新到 {}，新会话将使用新版本",
         release.version
     )))
+}
+
+fn is_newer(latest: &str, current: Option<&str>) -> bool {
+    current.is_none_or(|current| {
+        semver::Version::parse(current)
+            .map(|current| semver::Version::parse(latest).is_ok_and(|latest| latest > current))
+            .unwrap_or(true)
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct UpdatePlan {
+    /// A newer published version exists, even for external installs.
+    update_available: bool,
+    /// Only workbench-owned/bundled/absent installs are downloaded.
+    download: bool,
+}
+
+fn plan_update(latest: &str, current: Option<&str>, external: bool, complete: bool) -> UpdatePlan {
+    let update_available = is_newer(latest, current);
+    UpdatePlan {
+        update_available,
+        download: !external && (update_available || !complete),
+    }
+}
+
+/// Start the official installer in its own console. The installer is
+/// interactive, so callers must not wait for it on the UI thread.
+pub fn spawn_official_installer() -> Result<std::process::Child, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "irm https://pi.dev/install.ps1 | iex",
+            ])
+            .creation_flags(0x0000_0010)
+            .spawn()
+            .map_err(|error| format!("无法启动官网安装程序：{error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("官网安装入口目前仅支持 Windows".into())
+    }
+}
+
+/// Run `pi update` in its own console for an external official installation.
+/// The workbench never rewrites those files itself. The console closes when
+/// pi's updater exits; the watcher then refreshes the detected version.
+pub fn spawn_external_update(
+    spec: &pi_rpc::discover::LaunchSpec,
+) -> Result<std::process::Child, String> {
+    let (program, prefix) = spec.program();
+    let mut command = Command::new(program);
+    command.args(prefix).arg("update");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0010);
+    }
+    command
+        .spawn()
+        .map_err(|error| format!("无法启动 pi update：{error}"))
 }
 
 fn latest_release(client: &reqwest::blocking::Client) -> Result<Release, String> {
@@ -672,12 +827,61 @@ mod tests {
     }
 
     #[test]
+    fn semver_comparison_detects_newer_equal_and_unknown_versions() {
+        assert!(is_newer("1.10.0", Some("1.9.2")));
+        assert!(is_newer("2.0.0", Some("1.99.99")));
+        assert!(!is_newer("1.10.0", Some("1.10.0")));
+        assert!(!is_newer("1.9.0", Some("1.10.0")));
+        assert!(is_newer("1.10.0", None));
+        assert!(is_newer("1.10.0", Some("not-semver")));
+    }
+
+    #[test]
+    fn external_installs_detect_updates_without_downloading() {
+        assert_eq!(
+            plan_update("1.11.0", Some("1.10.0"), true, true),
+            UpdatePlan {
+                update_available: true,
+                download: false
+            }
+        );
+        assert_eq!(
+            plan_update("1.10.0", Some("1.10.0"), true, false),
+            UpdatePlan {
+                update_available: false,
+                download: false
+            }
+        );
+        assert_eq!(
+            plan_update("1.11.0", Some("1.10.0"), false, true),
+            UpdatePlan {
+                update_available: true,
+                download: true
+            }
+        );
+        assert_eq!(
+            plan_update("1.11.0", Some("1.11.0"), false, false),
+            UpdatePlan {
+                update_available: false,
+                download: true
+            }
+        );
+        assert_eq!(
+            plan_update("1.11.0", Some("1.11.0"), false, true),
+            UpdatePlan {
+                update_available: false,
+                download: false
+            }
+        );
+    }
+
+    #[test]
     #[ignore = "downloads and verifies the real npm release"]
     fn real_npm_release_is_verified_before_activation() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("pi");
         let state = test_state();
-        let message = update_blocking_at(&state, true, &root).unwrap();
+        let message = update_blocking_at(&state, true, &root, None, false, None).unwrap();
         let status = state.get();
         assert!(status.downloaded, "{message:?}");
         assert!(root.join("current/dist/bundle/cli.js").is_file());
@@ -694,7 +898,7 @@ mod tests {
             .is_ok()
         );
 
-        let second = update_blocking_at(&state, true, &root).unwrap();
+        let second = update_blocking_at(&state, true, &root, None, false, None).unwrap();
         assert!(second.unwrap().contains("无需更新"));
         assert!(!state.get().downloaded);
     }

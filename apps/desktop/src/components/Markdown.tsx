@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { copyText } from "../lib/clipboard";
 import { openExternal, safeExternalUrl } from "../lib/external";
 
@@ -10,9 +10,33 @@ import type {
   TranscriptItem,
 } from "../lib/types";
 
+/**
+ * Parsed blocks per source text, so switching between open tabs never parses
+ * the same long answer twice. Bounded: old entries are the least recently
+ * rendered, which is exactly what a tab switch stops needing.
+ */
+const blockCache = new Map<string, Block[]>();
+const BLOCK_CACHE_LIMIT = 64;
+
+function blocksOf(text: string): Block[] {
+  const cached = blockCache.get(text);
+  if (cached) {
+    blockCache.delete(text);
+    blockCache.set(text, cached);
+    return cached;
+  }
+  const blocks = splitBlocks(text);
+  blockCache.set(text, blocks);
+  if (blockCache.size > BLOCK_CACHE_LIMIT) {
+    const oldest = blockCache.keys().next().value;
+    if (oldest !== undefined) blockCache.delete(oldest);
+  }
+  return blocks;
+}
+
 /** Minimal, dependency-free markdown renderer for assistant answers. */
-export function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => splitBlocks(text), [text]);
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const blocks = useMemo(() => blocksOf(text), [text]);
   return (
     <div className="md">
       {blocks.map((block, index) => (
@@ -20,7 +44,7 @@ export function Markdown({ text }: { text: string }) {
       ))}
     </div>
   );
-}
+});
 
 type ListItem = { text: string; depth: number };
 
@@ -195,7 +219,7 @@ function splitBlocks(text: string): Block[] {
   return blocks;
 }
 
-function Block({ block }: { block: Block }) {
+const Block = memo(function Block({ block }: { block: Block }) {
   switch (block.kind) {
     case "code":
       return <CodeBlock block={block} />;
@@ -275,7 +299,7 @@ function Block({ block }: { block: Block }) {
         </p>
       );
   }
-}
+});
 
 /** Render inline code, bold, italic, strikethrough and safe links. */
 function inline(text: string) {

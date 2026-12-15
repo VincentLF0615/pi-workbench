@@ -1,62 +1,58 @@
 :root {
   color-scheme: light;
-  --bg: #fdfdfc;
-  --bg-raised: #f5f5f3;
-  --bg-sunken: #ecece8;
+  /* VS Code 2026 Light: a pure white canvas, a cool-white chrome, and
+     hairlines instead of warm grey fills. */
+  --bg: #ffffff;
+  --bg-raised: #fafafd;
+  --bg-sunken: #f7f7fa;
+  --bg-hover: #f2f3f4;
+  --bg-active: #eaeaea;
   --bg-elevated: #ffffff;
-  --border: #e5e5e0;
-  --border-subtle: #efefe9;
-  --text: #1f2328;
-  --text-dim: #666c76;
-  --placeholder: #949aa4;
-  --brand: #3b8cb3;
-  --brand-strong: #276583;
-  --brand-soft: rgba(59, 140, 179, 0.12);
-  --accent: var(--brand-strong);
-  --accent-dim: #1e526b;
-  --focus-ring: rgba(59, 140, 179, 0.22);
-  --ok: #267c50;
-  --warn: #956316;
-  --error: #c34545;
-  --scrollbar: rgba(31, 35, 40, 0.16);
-  --scrollbar-hover: rgba(31, 35, 40, 0.32);
-  --shadow-card: 0 2px 12px rgba(20, 25, 35, 0.05);
-  --shadow-modal: 0 20px 64px rgba(15, 22, 34, 0.18);
-  --diff-add-bg: rgba(38, 124, 80, 0.11);
-  --diff-add-text: #1c6540;
-  --diff-del-bg: rgba(195, 69, 69, 0.11);
-  --diff-del-text: #a53131;
-  --diff-hunk-bg: rgba(59, 140, 179, 0.1);
-  --diff-hunk-text: #276583;
+  --border: #e4e5e6;
+  --border-strong: #d8d8d8;
+  --border-subtle: #f0f1f2;
+  --text: #202020;
+  --text-dim: #606060;
+  --placeholder: #999999;
+  --brand: #0069cc;
+  --brand-strong: #0063c1;
+  --brand-soft: rgba(0, 105, 204, 0.1);
+  --accent: #0069cc;
+  --accent-dim: #0063c1;
+  --focus-ring: rgba(0, 105, 204, 0.22);
+  --ok: #587c0c;
+  --warn: #895503;
+  --error: #ad0707;
+  --ok-soft: rgba(88, 124, 12, 0.1);
+  --warn-soft: #fdf6e3;
+  --error-soft: #fdeded;
+  --scrollbar: rgba(96, 96, 96, 0.32);
+  --scrollbar-hover: rgba(72, 72, 72, 0.5);
+  --shadow-card: 0 1px 2px rgba(18, 22, 30, 0.05);
+  --shadow-modal:
+    0 16px 40px rgba(18, 22, 30, 0.14), 0 2px 8px rgba(18, 22, 30, 0.06);
+  --diff-add-bg: rgba(88, 124, 12, 0.12);
+  --diff-add-text: #4c6d0b;
+  --diff-del-bg: rgba(173, 7, 7, 0.1);
+  --diff-del-text: #950606;
+  --diff-hunk-bg: rgba(0, 105, 204, 0.08);
+  --diff-hunk-text: #0059ad;
+  /* Inter ships with the app; Segoe UI Variable is Windows 11's own text face.
+     CJK falls through to open-source Noto Sans SC before Microsoft YaHei UI,
+     and the mono stack carries CJK too so code and paths never hit SimSun. */
   --mono:
-    "Cascadia Code", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  --sans: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas,
+    "Noto Sans SC", "Microsoft YaHei UI", monospace;
+  --sans:
+    "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI",
+    "Noto Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC",
+    "Microsoft YaHei UI", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="parchment"]) {
-    color-scheme: light;
-    --bg: #fdfdfc;
-    --bg-raised: #f5f5f3;
-    --bg-sunken: #ecece8;
-    --bg-elevated: #ffffff;
-    --border: #e5e5e0;
-    --border-subtle: #efefe9;
-    --text: #1f2328;
-    --text-dim: #666c76;
-  }
-}
-
+/* Light is the base palette above, so this only pins the colour scheme; the
+   parchment and dark blocks below re-declare every token they change. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #fdfdfc;
-  --bg-raised: #f5f5f3;
-  --bg-sunken: #ecece8;
-  --bg-elevated: #ffffff;
-  --border: #e5e5e0;
-  --border-subtle: #efefe9;
-  --text: #1f2328;
-  --text-dim: #666c76;
 }
 
 :root[data-theme="parchment"] {
@@ -64,8 +60,11 @@
   --bg: #f5eedb;
   --bg-raised: #ece3cc;
   --bg-sunken: #e2d7bc;
+  --bg-hover: #e2d7bc;
+  --bg-active: #e2d7bc;
   --bg-elevated: #faf5e8;
   --border: #d9ccb0;
+  --border-strong: #c9b995;
   --border-subtle: #e6dbc2;
   --text: #2e2923;
   --text-dim: #73685a;
@@ -79,6 +78,9 @@
   --ok: #426b25;
   --warn: #9b6008;
   --error: #ad392b;
+  --ok-soft: rgba(66, 107, 37, 0.13);
+  --warn-soft: rgba(224, 175, 104, 0.12);
+  --error-soft: rgba(224, 108, 117, 0.12);
   --scrollbar: rgba(68, 54, 34, 0.2);
   --scrollbar-hover: rgba(68, 54, 34, 0.36);
   --shadow-card: 0 3px 14px rgba(68, 52, 24, 0.08);
@@ -96,8 +98,11 @@
   --bg: #14161a;
   --bg-raised: #1a1d23;
   --bg-sunken: #232730;
+  --bg-hover: #232730;
+  --bg-active: #232730;
   --bg-elevated: #1e222a;
   --border: #2c313c;
+  --border-strong: #3a404d;
   --border-subtle: #232730;
   --text: #e8eaef;
   --text-dim: #949ba8;
@@ -111,6 +116,9 @@
   --ok: #5bc288;
   --warn: #e5b35c;
   --error: #ea767c;
+  --ok-soft: rgba(91, 194, 136, 0.14);
+  --warn-soft: rgba(224, 175, 104, 0.12);
+  --error-soft: rgba(224, 108, 117, 0.12);
   --scrollbar: rgba(232, 234, 239, 0.16);
   --scrollbar-hover: rgba(232, 234, 239, 0.32);
   --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.34);
@@ -129,8 +137,11 @@
     --bg: #14161a;
     --bg-raised: #1a1d23;
     --bg-sunken: #232730;
+    --bg-hover: #232730;
+    --bg-active: #232730;
     --bg-elevated: #1e222a;
     --border: #2c313c;
+    --border-strong: #3a404d;
     --border-subtle: #232730;
     --text: #e8eaef;
     --text-dim: #949ba8;
@@ -144,6 +155,9 @@
     --ok: #5bc288;
     --warn: #e5b35c;
     --error: #ea767c;
+    --ok-soft: rgba(91, 194, 136, 0.14);
+    --warn-soft: rgba(224, 175, 104, 0.12);
+    --error-soft: rgba(224, 108, 117, 0.12);
     --scrollbar: rgba(232, 234, 239, 0.16);
     --scrollbar-hover: rgba(232, 234, 239, 0.32);
     --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.34);
@@ -174,6 +188,7 @@ body {
   font-family: var(--sans);
   font-size: 14px;
   line-height: 1.6;
+  font-optical-sizing: auto;
   overflow: hidden;
 }
 
@@ -189,7 +204,7 @@ body {
   flex-direction: column;
   min-height: 0;
   background: var(--bg-raised);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .sidebar-top {
@@ -278,15 +293,30 @@ body {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+  position: relative;
 }
 
 .session-row:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .session-row.active {
-  background: var(--bg-sunken);
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--bg-active);
+  font-weight: 550;
+}
+
+/* A short tick inside the pill marks the open session without the inset
+   shadow poking through the row's rounded corners. */
+.session-row.active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 2px;
+  background: var(--brand);
 }
 
 .session-row.file {
@@ -359,13 +389,15 @@ body {
   min-width: 0;
   min-height: 0;
   position: relative;
+  /* Opaque so WebView2 always clears and repaints the conversation view. */
+  background: var(--bg);
 }
 
 .tabs {
   display: flex;
   gap: 2px;
   padding: 6px 8px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
   overflow-x: auto;
 }
 
@@ -412,7 +444,7 @@ body {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .toolbar-left,
@@ -424,12 +456,71 @@ body {
 
 .toolbar-right {
   margin-left: auto;
+  min-width: 0;
 }
 
 .toolbar-cost {
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: 12px;
+}
+
+/* Quiet update capsule: only rendered when Pi is downloading, updated, or has
+   a real published version to offer. No permanent version nag. */
+.pi-update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 210px;
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pi-update-badge:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.pi-update-badge.available {
+  border-color: rgba(0, 105, 204, 0.22);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.pi-update-badge.done {
+  border-color: transparent;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.pi-update-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pi-update-badge.working .pi-update-dot {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.pi-update-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .body {
@@ -467,18 +558,37 @@ body {
 }
 
 .banner.warn {
-  background: rgba(224, 175, 104, 0.12);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .banner.error {
-  background: rgba(224, 108, 117, 0.12);
+  background: var(--error-soft);
   color: var(--error);
 }
 
 .banner code {
   margin: 0 4px;
   font-family: var(--mono);
+}
+
+.install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.install-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.install-banner-btn {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .link-button {
@@ -496,7 +606,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 4px 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-subtle);
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: 11px;
@@ -511,7 +621,6 @@ body {
   font-size: var(--transcript-font-size, 14px);
   overflow-y: auto;
   padding: 16px 20px 8px;
-  scroll-behavior: smooth;
 }
 
 .transcript.empty {
@@ -689,7 +798,7 @@ body {
 }
 
 .composer-footer .model-button:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 /* ---------- empty-state welcome ---------- */
@@ -875,6 +984,92 @@ body {
   color: var(--text);
 }
 
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.row-action,
+.row-actions .copy-answer {
+  margin: 0;
+  opacity: 0;
+}
+
+.row:hover .row-action,
+.row:hover .copy-answer,
+.row-action:focus-visible,
+.copy-answer:focus-visible,
+.copy-answer[data-state="done"],
+.copy-answer[data-state="error"] {
+  opacity: 1;
+}
+
+.row-action {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.row-action:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.row-action:disabled {
+  cursor: default;
+}
+
+.row.entry-focus .bubble {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.setup-card {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.setup-block {
+  align-items: flex-start;
+}
+
+.setup-text {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+.search-options {
+  display: flex;
+  gap: 14px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+
+.search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.search-hit-title {
+  font-weight: 600;
+}
+
+.search-hit-excerpt {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
 /* ---------- tools ---------- */
 .tool-badge {
   display: inline-flex;
@@ -934,7 +1129,7 @@ body {
 }
 
 .tool-head:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .tool-dot {
@@ -1138,6 +1333,7 @@ body {
   background: var(--accent-dim);
 }
 
+
 .btn.secondary {
   background: var(--bg-sunken);
 }
@@ -1217,8 +1413,8 @@ body {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-raised);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-modal);
 }
 
 .model-menu-title {
@@ -1260,7 +1456,7 @@ body {
 }
 
 .model-item:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .model-item.active {
@@ -1301,6 +1497,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
 }
 
 .context-ring svg {
@@ -1309,7 +1506,7 @@ body {
 
 .ring-bg {
   fill: none;
-  stroke: var(--border);
+  stroke: var(--border-strong);
   stroke-width: 3;
 }
 
@@ -1321,11 +1518,14 @@ body {
   transition: stroke-dashoffset 0.3s ease;
 }
 
+/* The percentage sits beside the ring: a 24px dial cannot hold three
+   digits without the label colliding with the track. */
 .ring-label {
-  position: absolute;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-dim);
+  white-space: nowrap;
 }
 
 /* ---------- dialogs ---------- */
@@ -1383,7 +1583,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-raised);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-modal);
 }
 
 .menu-item {
@@ -1404,7 +1604,7 @@ body {
 }
 
 .menu-item:hover:not(:disabled) {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .menu-item:disabled {
@@ -1445,8 +1645,8 @@ body {
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 
@@ -1562,8 +1762,8 @@ body {
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-modal);
 }
 
 .modal.wide {
@@ -1768,6 +1968,7 @@ body {
   flex: 1;
   min-height: 0;
   display: flex;
+  background: var(--bg);
 }
 
 .body-main {
@@ -1776,6 +1977,7 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--bg);
 }
 
 /* ---------- right dock ---------- */
@@ -1865,7 +2067,7 @@ body {
 .dock-error {
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
-  background: rgba(224, 108, 117, 0.12);
+  background: var(--error-soft);
   color: var(--error);
   font-size: 12px;
 }
@@ -1889,7 +2091,7 @@ body {
 }
 
 .file-row:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .file-row.dir {
@@ -1948,11 +2150,11 @@ body {
 }
 
 .change-row:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .change-row.active {
-  background: var(--bg-sunken);
+  background: var(--bg-active);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1970,23 +2172,23 @@ body {
 }
 
 .change-status.st-M {
-  background: rgba(224, 175, 104, 0.2);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .change-status.st-A {
-  background: rgba(76, 175, 125, 0.2);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 
 .change-status.st-D {
-  background: rgba(224, 108, 117, 0.2);
+  background: var(--error-soft);
   color: var(--error);
 }
 
 .change-status.st-R,
 .change-status.st-U {
-  background: rgba(76, 155, 232, 0.2);
+  background: var(--brand-soft);
   color: var(--accent);
 }
 
@@ -2107,18 +2309,21 @@ body {
 }
 
 .log-line:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 /* ---------- tool path links ---------- */
+/* Paths read as quiet links inside the mono line: no dotted underline noise,
+   a single solid underline appears only on hover or focus. */
 .tool-path {
   color: var(--accent);
-  text-decoration: underline dotted;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .tool-path:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ---------- toasts ---------- */
@@ -2142,10 +2347,10 @@ body {
   padding: 8px 10px;
   border: 1px solid var(--error);
   border-radius: 8px;
-  background: var(--bg-raised);
+  background: var(--bg-elevated);
   color: var(--text);
   font-size: 12.5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-modal);
   pointer-events: auto;
 }
 

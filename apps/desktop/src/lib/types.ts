@@ -321,11 +321,15 @@ export interface PiInstall {
 export interface PiUpdateStatus {
   enabled: boolean;
   managed: boolean;
+  /** True for official ~/.pi/agent, PATH, npm or explicit installs. */
+  external?: boolean;
   source: string;
   currentVersion?: string | null;
   latestVersion?: string | null;
   updateAvailable: boolean;
-  phase: "idle" | "checking" | "downloading" | "error";
+  /** A verified workbench-managed release is ready for new sessions. */
+  downloaded?: boolean;
+  phase: "idle" | "checking" | "downloading" | "installing" | "error";
   lastCheckedAt?: number | null;
   message?: string | null;
 }
@@ -348,7 +352,14 @@ export interface SessionStats {
 
 /** One rendered transcript item, produced by the frontend's reducer. */
 export type TranscriptItem =
-  | { kind: "user"; id: string; text: string; images: number }
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      images: number;
+      /** Session-tree entry this row can move back to. */
+      entryId?: string;
+    }
   | {
       kind: "assistant";
       id: string;
@@ -357,6 +368,7 @@ export type TranscriptItem =
       stopReason?: string;
       errorMessage?: string;
       streaming: boolean;
+      entryId?: string;
     }
   | {
       kind: "tool";
@@ -467,6 +479,29 @@ export interface Settings {
   logLevel: string;
   minimizeToTray: boolean;
   autoUpdatePi: boolean;
+  /** Named pi installations, each tied to the projects that should use it. */
+  piSetups: PiSetup[];
+}
+
+/** One pi installation the workbench can launch for selected projects. */
+export interface PiSetup {
+  name: string;
+  agentDir: string;
+  executable: string;
+  args: string[];
+  env: { key: string; value: string }[];
+  projects: string[];
+}
+
+/** One hit from a cross-project session search. */
+export interface SearchHit {
+  sessionPath: string;
+  sessionId: string;
+  cwd?: string | null;
+  entryId: string;
+  role: string;
+  excerpt: string;
+  title: string;
 }
 
 /** One entry from `git status`. */

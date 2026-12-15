@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useSessions, projectDirFor } from "./lib/store";
+import { useSessions, projectDirFor, tabTitle } from "./lib/store";
 import { Sidebar, projectLabel } from "./components/Sidebar";
 import { Transcript, formatTokens } from "./components/Transcript";
 import { Composer, ContextRing, ExtensionDialogs } from "./components/Composer";
@@ -24,18 +24,64 @@ import {
   RenameDialog,
   type MenuItem,
   SessionTreePanel,
+  SearchDialog,
   SettingsDialog,
 } from "./components/Panels";
 import { api, onOpenRequest } from "./lib/api";
 import { revealInPreview } from "./components/Markdown";
+import type { PiUpdateStatus, SearchHit } from "./lib/types";
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, Math.round(value)));
 
+/** Compact VS Code 2026 Light update status shown next to the toolbar. */
+function PiUpdateBadge({
+  update,
+  onOpenSettings,
+}: {
+  update: PiUpdateStatus | null;
+  onOpenSettings: () => void;
+}) {
+  if (!update) return null;
+  let tone = "available";
+  let label = "";
+  let title = "";
+  if (update.phase === "downloading") {
+    tone = "working";
+    label = `正在拉取 Pi${update.latestVersion ? ` v${update.latestVersion}` : ""}`;
+    title = "正在从 npm 官方源下载并校验 Pi，新会话将使用新版本";
+  } else if (update.phase === "installing") {
+    tone = "working";
+    label = update.currentVersion ? "正在更新 Pi…" : "正在安装 Pi…";
+    title = update.message ?? "Pi 安装/更新任务正在进行";
+  } else if (update.downloaded) {
+    tone = "done";
+    label = `Pi 已更新${update.currentVersion ? ` · v${update.currentVersion}` : ""}`;
+    title = "新版 Pi 已就绪，新会话生效；点击查看设置";
+  } else if (update.updateAvailable) {
+    label = `Pi 有更新${update.latestVersion ? ` · v${update.latestVersion}` : ""}`;
+    title = `当前 ${update.currentVersion ?? "未知版本"} → ${update.latestVersion ?? "新版本"}；点击查看设置`;
+  } else {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className={`pi-update-badge ${tone}`}
+      title={title}
+      aria-label={label}
+      onClick={onOpenSettings}
+    >
+      <span className="pi-update-dot" aria-hidden="true" />
+      <span className="pi-update-text">{label}</span>
+    </button>
+  );
+}
+
 /** The whole app: sidebar + session tabs + transcript + composer. */
 export default function App() {
   const store = useSessions();
-  const { active, sessions, activeId, install, loading, error, compatibility } =
+  const { active, sessions, activeId, install, loading, error, piUpdate } =
     store;
 
   const [menu, setMenu] = useState<{
@@ -46,6 +92,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [focusEntry, setFocusEntry] = useState<string | null>(null);
   const [forkOpen, setForkOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deletePath, setDeletePath] = useState<string | null>(null);
@@ -71,6 +119,8 @@ export default function App() {
   const [welcomeText, setWelcomeText] = useState("");
   const [startingHome, setStartingHome] = useState(false);
   const [welcomeError, setWelcomeError] = useState<string | null>(null);
+  const [newTabPending, setNewTabPending] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const sidebarWidth = sidebarDragWidth ?? store.settings?.sidebarWidth ?? 300;
   const dockWidth = dockDragWidth ?? store.settings?.dockWidth ?? 320;
@@ -182,9 +232,115 @@ export default function App() {
     });
   }, [activeId, store.loadCommands]);
 
+  const searchSessions = useCallback(
+    (request: {
+      query: string;
+      caseSensitive: boolean;
+      wholeWord: boolean;
+      regex: boolean;
+    }) => api.searchSessions(request),
+    [],
+  );
+
+  const openSearchHit = useCallback(
+    async (hit: SearchHit) => {
+      const dir = hit.cwd || projectDirFor(hit.sessionPath, store.projects);
+      if (!dir) return;
+      setSearchOpen(false);
+      setFocusEntry(hit.entryId);
+      await store.openProject(dir, hit.sessionPath);
+    },
+    [store],
+  );
+
+  /** A new session tab in the current (or default) project. */
+  const newSessionTab = useCallback(async () => {
+    if (newTabPending) return;
+    setNewTabPending(true);
+    try {
+      const projectDir =
+        store.active?.info.projectDir ??
+        store.sessions[store.sessions.length - 1]?.info.projectDir ??
+        store.settings?.lastProject ??
+        (await api.defaultProjectDir());
+      await store.openProject(projectDir);
+    } catch (cause) {
+      console.error("Unable to create a new session tab", cause);
+    } finally {
+      setNewTabPending(false);
+    }
+  }, [
+    newTabPending,
+    store.active?.info.projectDir,
+    store.openProject,
+    store.sessions,
+    store.settings?.lastProject,
+  ]);
+
+  // Keep the active tab in view and let the wheel scroll the strip sideways.
+  useEffect(() => {
+    const element = tabsRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (element.scrollWidth <= element.clientWidth) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      element.scrollLeft += event.deltaY;
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [sessions.length]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    const node = tabsRef.current?.querySelector(
+      `[data-tab-id="${CSS.escape(activeId)}"]`,
+    );
+    if (
+      node instanceof HTMLElement &&
+      typeof node.scrollIntoView === "function"
+    )
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeId, sessions.length]);
+
   // Ctrl/Cmd+K opens the command palette, Ctrl+B toggles the right dock.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const tabs = store.sessions;
+      const activeIndex = tabs.findIndex(
+        (runtime) => runtime.info.id === store.activeId,
+      );
+      const selectTab = (offset: number) => {
+        if (tabs.length === 0) return;
+        const next = (activeIndex + offset + tabs.length) % tabs.length;
+        store.setActiveId(tabs[next].info.id);
+      };
+      const overlayOpen =
+        settingsOpen ||
+        paletteOpen ||
+        searchOpen ||
+        forkOpen ||
+        renameOpen ||
+        deletePath !== null ||
+        menu !== null ||
+        treeOpen;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (event.key === "Tab") {
+          event.preventDefault();
+          selectTab(event.shiftKey ? -1 : 1);
+        } else if (event.key === "w" || event.key === "W") {
+          if (!overlayOpen && store.activeId) {
+            event.preventDefault();
+            void store.closeSession(store.activeId);
+          }
+        } else if (/^[1-9]$/.test(event.key) && !event.shiftKey) {
+          const index = Number(event.key) - 1;
+          if (index < tabs.length) {
+            event.preventDefault();
+            store.setActiveId(tabs[index].info.id);
+          }
+        }
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (paletteOpen) setPaletteOpen(false);
@@ -199,11 +355,20 @@ export default function App() {
         setSidebarOpen((open) => !open);
       }
       if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+      if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
         !menu &&
         !paletteOpen &&
         !settingsOpen &&
+        !searchOpen &&
         !forkOpen &&
         !renameOpen &&
         !deletePath &&
@@ -222,7 +387,18 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, openPalette, paletteOpen]);
+  }, [
+    store,
+    openPalette,
+    paletteOpen,
+    searchOpen,
+    settingsOpen,
+    forkOpen,
+    renameOpen,
+    deletePath,
+    menu,
+    treeOpen,
+  ]);
 
   const loadTree = store.loadTree;
   // Load the tree when its panel opens.
@@ -293,6 +469,21 @@ export default function App() {
       setForkMessages([]);
     }
   }, [activeId]);
+
+  // Stable handlers keep every memoized transcript row from re-rendering.
+  const handleNavigate = useCallback(
+    (entryId: string, editorText: string | null) => {
+      void store.navigate(entryId, editorText);
+    },
+    [store.navigate],
+  );
+
+  const handleFork = useCallback(
+    (entryId: string) => {
+      void store.fork(entryId);
+    },
+    [store.fork],
+  );
 
   const openSessionMenu = (sessionId: string, x: number, y: number) => {
     store.setActiveId(sessionId);
@@ -367,8 +558,8 @@ export default function App() {
             sessions={sessions}
             activeId={activeId}
             onSelect={store.setActiveId}
-            onOpen={(projectDir, sessionPath) =>
-              void store.openProject(projectDir, sessionPath)
+            onOpen={(projectDir, sessionPath, preview) =>
+              void store.openHistorySession(projectDir, sessionPath, preview)
             }
             onClose={(id) => void store.closeSession(id)}
             newSessionProjectDir={
@@ -395,84 +586,99 @@ export default function App() {
 
       <main className="main">
         {!install?.found && !loading && (
-          <div className="banner warn">
-            没有找到 pi：{install?.error ?? "未知原因"}。请先安装 pi
-            并登录，或在项目目录里运行
-            <code>pi auth login</code>。
+          <div className="banner warn install-banner">
+            <span className="install-banner-text">
+              {piUpdate?.phase === "installing"
+                ? "正在从官网安装 Pi，请在弹出的终端中完成安装…"
+                : piUpdate?.phase === "downloading"
+                  ? "未检测到本机 Pi，正在从官方源拉取并校验…"
+                  : `没有找到 pi：${install?.error ?? "未知原因"}。可从官网安装，或设置 PI_EXECUTABLE。`}
+            </span>
+            <button
+              type="button"
+              className="btn secondary install-banner-btn"
+              disabled={piUpdate?.phase === "installing"}
+              onClick={() => void store.installPi()}
+            >
+              {piUpdate?.phase === "installing" ? "安装中…" : "从官网安装 Pi"}
+            </button>
           </div>
         )}
         {error && <div className="banner error">{error}</div>}
-        {compatibility && compatibility.level !== "ok" && (
-          <div
-            className={`banner ${compatibility.level === "unknown" ? "warn" : "warn"}`}
-          >
-            {compatibility.message}
-            {compatibility.level !== "unknown" && (
-              <>
-                {" · "}
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  查看设置
-                </button>
-              </>
-            )}
-          </div>
-        )}
 
         {sessions.length > 0 && (
-          <div className="tabs">
-            {sessions.map((runtime) => (
-              <div
-                key={runtime.info.id}
-                className={`tab ${runtime.info.id === activeId ? "active" : ""}`}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  openSessionMenu(
-                    runtime.info.id,
-                    event.clientX,
-                    event.clientY,
-                  );
-                }}
-              >
-                <button
-                  type="button"
-                  className="tab-select"
-                  onClick={() => store.setActiveId(runtime.info.id)}
-                  title={runtime.info.projectDir}
-                  aria-current={
-                    runtime.info.id === activeId ? "page" : undefined
-                  }
-                >
-                  <span className={`tab-dot ${runtime.busy ? "busy" : ""}`} />
-                  <span className="tab-label">{runtime.info.label}</span>
-                </button>
-                <button
-                  type="button"
-                  className="tab-action"
-                  aria-label={`会话操作：${runtime.info.label}`}
-                  aria-haspopup="menu"
-                  title="会话操作"
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    openSessionMenu(runtime.info.id, rect.right, rect.bottom);
+          <div className="tabs" ref={tabsRef}>
+            {sessions.map((runtime) => {
+              const title = tabTitle(runtime);
+              return (
+                <div
+                  key={runtime.info.id}
+                  data-tab-id={runtime.info.id}
+                  className={`tab ${runtime.info.id === activeId ? "active" : ""}${runtime.opening ? " opening" : ""}`}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openSessionMenu(
+                      runtime.info.id,
+                      event.clientX,
+                      event.clientY,
+                    );
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
+                      event.preventDefault();
+                      void store.closeSession(runtime.info.id);
+                    }
                   }}
                 >
-                  ⋯
-                </button>
-                <button
-                  type="button"
-                  className="session-close"
-                  aria-label={`关闭会话：${runtime.info.label}`}
-                  onClick={() => void store.closeSession(runtime.info.id)}
-                  title="关闭会话"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    className="tab-select"
+                    onClick={() => store.setActiveId(runtime.info.id)}
+                    title={`${title}\n${runtime.info.projectDir}`}
+                    aria-current={
+                      runtime.info.id === activeId ? "page" : undefined
+                    }
+                  >
+                    <span
+                      className={`tab-dot ${runtime.busy ? "busy" : ""}${runtime.opening ? " opening" : ""}`}
+                    />
+                    <span className="tab-label">{title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tab-action"
+                    aria-label={`会话操作：${title}`}
+                    aria-haspopup="menu"
+                    title="会话操作"
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      openSessionMenu(runtime.info.id, rect.right, rect.bottom);
+                    }}
+                  >
+                    ⋯
+                  </button>
+                  <button
+                    type="button"
+                    className="session-close"
+                    aria-label={`关闭会话：${title}`}
+                    onClick={() => void store.closeSession(runtime.info.id)}
+                    title="关闭会话（Ctrl+W）"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="tab-new"
+              aria-label="新建会话标签"
+              title="新建会话（当前项目）"
+              onClick={() => void newSessionTab()}
+              disabled={newTabPending}
+            >
+              +
+            </button>
           </div>
         )}
 
@@ -502,6 +708,10 @@ export default function App() {
                 )}
               </div>
               <div className="toolbar-right">
+                <PiUpdateBadge
+                  update={piUpdate}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />
                 <button
                   type="button"
                   className="btn ghost btn-icon-text"
@@ -534,6 +744,14 @@ export default function App() {
                 <button
                   type="button"
                   className="btn ghost btn-icon-text"
+                  onClick={() => setSearchOpen(true)}
+                  title="搜索会话（Ctrl+Shift+F）"
+                >
+                  搜索
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost btn-icon-text"
                   onClick={() => setSettingsOpen(true)}
                   title="设置"
                 >
@@ -547,14 +765,19 @@ export default function App() {
               <div className="body-main">
                 <Transcript
                   key={active.info.id}
+                  sessionId={active.info.id}
                   items={active.transcript}
                   busy={active.busy}
+                  opening={active.opening}
                   expandTools={store.settings?.expandTools ?? false}
+                  focusEntryId={focusEntry}
+                  onNavigate={handleNavigate}
+                  onFork={handleFork}
                 />
                 {treeOpen && (
                   <SessionTreePanel
                     tree={active.tree}
-                    onFork={(entryId) => void store.fork(entryId)}
+                    onFork={handleFork}
                     onClose={() => setTreeOpen(false)}
                   />
                 )}
@@ -672,17 +895,27 @@ export default function App() {
             ) : (
               <>
                 <div className="welcome-card">
-                  <div className="welcome-pill">
-                    <span className="welcome-pill-dot" aria-hidden="true" />
-                    {install?.found
-                      ? `Pi ${install.version ?? ""} 已就绪`
-                      : "未检测到 Pi"}
+                  <div className="welcome-status">
+                    <div className="welcome-pill">
+                      <span className="welcome-pill-dot" aria-hidden="true" />
+                      {install?.found
+                        ? `Pi ${install.version ?? ""} 已就绪`
+                        : piUpdate?.phase === "installing"
+                          ? "正在从官网安装 Pi…"
+                          : "未检测到 Pi"}
+                    </div>
+                    <PiUpdateBadge
+                      update={piUpdate}
+                      onOpenSettings={() => setSettingsOpen(true)}
+                    />
                   </div>
                   <h1 className="welcome-title">我们要构建什么？</h1>
                   <p className="welcome-sub">
                     {install?.found
                       ? "直接输入即可开始，默认在你的用户目录工作；也可从下方快速切入最近项目"
-                      : "未检测到 pi，请先安装或设置 PI_EXECUTABLE"}
+                      : piUpdate?.phase === "installing"
+                        ? "安装完成后会自动刷新，无需重启工作台"
+                        : "可从上方一键从官网安装，或设置 PI_EXECUTABLE"}
                   </p>
                   <form
                     className="welcome-composer"
@@ -790,6 +1023,13 @@ export default function App() {
           onClose={() => setForkOpen(false)}
         />
 
+        <SearchDialog
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          onSearch={searchSessions}
+          onOpenHit={(hit) => void openSearchHit(hit)}
+        />
+
         <SettingsDialog
           open={settingsOpen}
           settings={
@@ -803,12 +1043,14 @@ export default function App() {
               logLevel: "info",
               minimizeToTray: true,
               autoUpdatePi: true,
+              piSetups: [],
             }
           }
           settingsPath={store.settingsPath}
           piVersion={install?.version}
           piUpdate={store.piUpdate}
           onCheckPiUpdates={() => void store.checkPiUpdates()}
+          onApplyPiUpdate={() => void store.applyPiUpdate()}
           onChange={(patch) => void store.updateSettings(patch)}
           onClose={() => setSettingsOpen(false)}
         />
@@ -845,7 +1087,7 @@ export default function App() {
                 title={`会话：${runtime.info.label}`}
               >
                 {runtime.info.id !== activeId && (
-                  <span className="toast-session">{runtime.info.label}</span>
+                  <span className="toast-session">{tabTitle(runtime)}</span>
                 )}
                 <span>{toast.message}</span>
                 <button

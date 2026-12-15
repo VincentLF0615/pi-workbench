@@ -72,6 +72,8 @@ pub struct SpawnOptions {
     /// Start without persisting a session (`--no-session`).
     pub no_session: bool,
     pub extra_args: Vec<String>,
+    /// Extra environment for this process only. The rest of the environment is kept.
+    pub env: Vec<(String, String)>,
 }
 
 impl SpawnOptions {
@@ -85,6 +87,7 @@ impl SpawnOptions {
             thinking: None,
             no_session: false,
             extra_args: Vec::new(),
+            env: Vec::new(),
         }
     }
 }
@@ -171,6 +174,9 @@ impl PiClient {
         }
         for extra in &options.extra_args {
             command.arg(extra);
+        }
+        for (key, value) in &options.env {
+            command.env(key, value);
         }
         command.current_dir(&options.cwd);
         command

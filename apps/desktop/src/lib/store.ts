@@ -5,12 +5,13 @@ import {
   onPiEvents,
   onToasts,
   onSessionOpened,
-  onSessionSnapshot,
   onPiUpdated,
+  onPiUpdateStatus,
 } from "./api";
 import {
   applyEvent,
   deriveSessionTitle,
+  attachEntryIds,
   fromHistory,
   nextId,
 } from "./transcript";
@@ -55,50 +56,10 @@ export interface SessionRuntime {
   tree: SessionTreeNode[] | null;
   /** pi's slash commands, loaded on demand. */
   commands: SlashCommand[] | null;
-}
-
-/**
- * How the installed pi compares to the versions this app was tested against.
- *
- * The protocol is additive, so a newer minor usually still works; a major bump
- * is the case worth warning about.
- */
-export type PiCompatibility =
-  | { level: "ok"; message: string }
-  | { level: "newer"; message: string }
-  | { level: "older"; message: string }
-  | { level: "unknown"; message: string };
-
-/** pi versions this build has been exercised against. */
-export const TESTED_PI = "1.6";
-
-/** Compare an installed pi version against `TESTED_PI`. */
-export function checkPiCompatibility(
-  version: string | undefined,
-): PiCompatibility {
-  if (!version) {
-    return { level: "unknown", message: "无法读取 pi 版本" };
-  }
-  const match = version.match(/(\d+)\.(\d+)/);
-  if (!match) {
-    return { level: "unknown", message: `无法解析 pi 版本：${version}` };
-  }
-  const [major, minor] = [Number(match[1]), Number(match[2])];
-  const [testedMajor, testedMinor] = TESTED_PI.split(".").map(Number);
-
-  if (major !== testedMajor) {
-    return {
-      level: major > testedMajor ? "newer" : "older",
-      message: `pi ${version} 与测试版本 ${TESTED_PI}.x 主版本不同，协议可能有变化`,
-    };
-  }
-  if (minor > testedMinor) {
-    return {
-      level: "newer",
-      message: `pi ${version} 比测试版本 ${TESTED_PI}.x 更新，未验证`,
-    };
-  }
-  return { level: "ok", message: `pi ${version} 已兼容` };
+  /** True while a tab is a placeholder waiting for its session snapshot. */
+  opening: boolean;
+  /** Sidebar preview used as the tab title until the history arrives. */
+  preview?: string;
 }
 
 export interface ProjectSummary {
@@ -124,6 +85,15 @@ export interface UseSessionsResult {
     projectDir: string,
     sessionPath?: string,
   ) => Promise<string | null>;
+  /**
+   * Clicking a sidebar history row: focus the tab that already shows that
+   * file (no RPC), or add a new tab beside the current one.
+   */
+  openHistorySession: (
+    projectDir: string,
+    sessionPath: string,
+    preview?: string,
+  ) => Promise<string | null>;
   closeSession: (id: string) => Promise<void>;
   sendTo: (id: string, text: string, images?: ImageContent[]) => Promise<void>;
   send: (text: string, images?: ImageContent[]) => Promise<void>;
@@ -144,6 +114,7 @@ export interface UseSessionsResult {
   rename: (name: string) => Promise<void>;
   refreshState: () => Promise<void>;
   dismissToast: (id: number) => void;
+  navigate: (entryId: string, editorText: string | null) => Promise<void>;
   fork: (entryId: string) => Promise<string | null>;
   clone: () => Promise<void>;
   deleteSession: (sessionPath: string) => Promise<void>;
@@ -155,8 +126,8 @@ export interface UseSessionsResult {
   settingsPath: string | null;
   piUpdate: PiUpdateStatus | null;
   checkPiUpdates: () => Promise<void>;
-  /** How the installed pi compares to the tested version. */
-  compatibility: PiCompatibility | null;
+  applyPiUpdate: () => Promise<void>;
+  installPi: () => Promise<void>;
 }
 
 export function emptyRuntime(info: SessionInfo): SessionRuntime {
@@ -175,8 +146,87 @@ export function emptyRuntime(info: SessionInfo): SessionRuntime {
     toasts: [],
     tree: null,
     commands: null,
+    opening: false,
   };
 }
+
+/** Case- and separator-insensitive key for a session file path. */
+export function sessionPathKey(path: string | null | undefined): string {
+  if (!path) return "";
+  return path.replace(/\//g, "\\").replace(/\\+/g, "\\").trim().toLowerCase();
+}
+
+/** The project directory's last segment, the label pi uses by default. */
+function projectBaseName(projectDir: string): string {
+  return (
+    projectDir
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .filter(Boolean)
+      .pop() ?? ""
+  );
+}
+
+/** Whether a label is just "opening…" or the project directory's name. */
+export function isDefaultSessionLabel(
+  label: string | null | undefined,
+  projectDir: string,
+): boolean {
+  const text = (label ?? "").trim();
+  return (
+    !text ||
+    text === "正在打开…" ||
+    text === "正在打开..." ||
+    text === projectBaseName(projectDir)
+  );
+}
+
+/**
+ * What a tab should say. pi reports the project directory until the session
+ * is named, so fall back to the first user message and then to the sidebar
+ * preview: two tabs from one project never read the same.
+ */
+export function tabTitle(runtime: SessionRuntime): string {
+  const label = runtime.info.label.trim();
+  if (!isDefaultSessionLabel(label, runtime.info.projectDir)) return label;
+  const opener = runtime.transcript.find((item) => item.kind === "user");
+  const derived =
+    opener && opener.kind === "user" ? deriveSessionTitle(opener.text) : null;
+  return derived ?? runtime.preview?.trim() ?? (label || "新会话");
+}
+function refreshAnchors(
+  sessionId: string,
+  setSessions: (
+    update: (current: SessionRuntime[]) => SessionRuntime[],
+  ) => void,
+  generation?: number,
+) {
+  void Promise.resolve()
+    .then(() => api.getEntries(sessionId))
+    .then((result) => {
+      setSessions((current) =>
+        current.map((runtime) => {
+          if (runtime.info.id !== sessionId) return runtime;
+          if (
+            generation !== undefined &&
+            runtime.info.generation !== generation
+          ) {
+            return runtime;
+          }
+          return {
+            ...runtime,
+            transcript: attachEntryIds(
+              runtime.transcript,
+              result.entries ?? [],
+              result.leafId,
+            ),
+          };
+        }),
+      );
+    })
+    .catch(() => undefined);
+}
+
 export function applySnapshot(
   snapshot: SessionSnapshot,
   previous?: SessionRuntime,
@@ -199,6 +249,8 @@ export function applySnapshot(
     windowTitle: same ? previous.windowTitle : undefined,
     tree: null,
     uiRequests: same ? previous.uiRequests : [],
+    opening: false,
+    preview: previous?.preview,
   };
 }
 
@@ -228,6 +280,10 @@ export function useSessions(): UseSessionsResult {
   const sessionsRef = useRef<SessionRuntime[]>([]);
   const stoppingRef = useRef(new Set<string>());
   const turnFailures = useRef(new Map<string, boolean>());
+  /** One spawn per session file, even when a row is clicked repeatedly. */
+  const pendingOpens = useRef(new Map<string, Promise<string | null>>());
+  /** Placeholder tabs the user closed before their snapshot arrived. */
+  const cancelledOpens = useRef(new Set<string>());
   sessionsRef.current = sessions;
 
   const patch = useCallback(
@@ -244,40 +300,94 @@ export function useSessions(): UseSessionsResult {
     [],
   );
 
-  const adopt = useCallback((snapshot: SessionSnapshot, focus = false) => {
-    setSessions((current) => {
-      const existing = current.find(
-        (runtime) => runtime.info.id === snapshot.info.id,
-      );
-      const opened = applySnapshot(snapshot, existing);
-      return existing
-        ? current.map((runtime) =>
-            runtime.info.id === snapshot.info.id ? opened : runtime,
-          )
-        : [...current, opened];
-    });
-    if (focus) setActiveId(snapshot.info.id);
-    setSettings((current) => {
-      if (!current) return current;
+  /**
+   * Fold a snapshot into the tab list. `replaceId` swaps a placeholder tab
+   * (e.g. "pending:…") for the real session without changing tab order.
+   */
+  const adopt = useCallback(
+    (snapshot: SessionSnapshot, focus = false, replaceId?: string) => {
+      // Capture the old path before React flushes the session update; otherwise
+      // the updater can observe the already-switched tab and leave a stale path.
       const oldPath = sessionsRef.current.find(
-        (runtime) => runtime.info.id === snapshot.info.id,
+        (runtime) =>
+          runtime.info.id === snapshot.info.id ||
+          (replaceId !== undefined && runtime.info.id === replaceId),
       )?.info.sessionPath;
-      const paths = current.openSessions.filter(
-        (path) => path !== oldPath && path !== snapshot.info.sessionPath,
-      );
-      if (snapshot.info.sessionPath) paths.push(snapshot.info.sessionPath);
-      return {
-        ...current,
-        lastProject: snapshot.info.projectDir,
-        openSessions: paths,
-      };
-    });
-  }, []);
+      setSessions((current) => {
+        const existing = current.find(
+          (runtime) => runtime.info.id === snapshot.info.id,
+        );
+        // A replaced placeholder keeps its sidebar preview, so an unnamed
+        // session still has a readable tab title.
+        const placeholder =
+          existing ??
+          (replaceId === undefined
+            ? undefined
+            : current.find((runtime) => runtime.info.id === replaceId));
+        const opened = applySnapshot(snapshot, placeholder);
+        let placed = false;
+        const next = current.flatMap((runtime) => {
+          if (
+            runtime.info.id === snapshot.info.id ||
+            (replaceId !== undefined && runtime.info.id === replaceId)
+          ) {
+            if (placed) return [];
+            placed = true;
+            return [opened];
+          }
+          return [runtime];
+        });
+        if (!placed) next.push(opened);
+        return next;
+      });
+      if (focus) {
+        // A placeholder that is no longer the active tab means the user moved
+        // on while this session loaded: let it settle in the background.
+        if (replaceId === undefined) setActiveId(snapshot.info.id);
+        else
+          setActiveId((current) =>
+            current === replaceId ? snapshot.info.id : current,
+          );
+      }
+      setSettings((current) => {
+        if (!current) return current;
+        const paths = current.openSessions.filter(
+          (path) => path !== oldPath && path !== snapshot.info.sessionPath,
+        );
+        if (snapshot.info.sessionPath) paths.push(snapshot.info.sessionPath);
+        return {
+          ...current,
+          lastProject: snapshot.info.projectDir,
+          openSessions: paths,
+        };
+      });
+      void refreshAnchors(snapshot.info.id, setSessions);
+    },
+    [],
+  );
 
   useEffect(
     () =>
       onSessionOpened((info) => {
+        // Rust emits "session-opened" *before* the snapshot resolves, so a
+        // placeholder tab already shows this file. Adding the real id here
+        // would leave a duplicate tab, or a ghost when the user closed the
+        // placeholder and the open was cancelled: `adopt` swaps the
+        // placeholder atomically instead.
+        const key = sessionPathKey(info.sessionPath);
+        const placeholderId = key ? `pending:${key}` : "";
+        if (
+          placeholderId &&
+          (pendingOpens.current.has(key) ||
+            cancelledOpens.current.has(placeholderId))
+        )
+          return;
         setSessions((current) => {
+          if (
+            placeholderId &&
+            current.some((runtime) => runtime.info.id === placeholderId)
+          )
+            return current;
           const existing = current.find(
             (runtime) => runtime.info.id === info.id,
           );
@@ -297,8 +407,6 @@ export function useSessions(): UseSessionsResult {
       }),
     [],
   );
-  useEffect(() => onSessionSnapshot((snapshot) => adopt(snapshot)), [adopt]);
-
   useEffect(() => {
     const timer = window.setInterval(() => {
       setSessions((current) => {
@@ -327,6 +435,21 @@ export function useSessions(): UseSessionsResult {
   }, []);
 
   useEffect(() => onPiUpdated(() => void refreshPi()), [refreshPi]);
+  useEffect(
+    () =>
+      onPiUpdateStatus((update) => {
+        setPiUpdate(update);
+        if (update.phase === "idle" || update.downloaded) {
+          void api
+            .discoverPi()
+            .then(setInstall)
+            .catch((cause) =>
+              console.error("Unable to refresh Pi discovery", cause),
+            );
+        }
+      }),
+    [],
+  );
 
   const checkPiUpdates = useCallback(async () => {
     setPiUpdate((current) =>
@@ -335,6 +458,40 @@ export function useSessions(): UseSessionsResult {
     try {
       setPiUpdate(await api.checkPiUpdates());
       setInstall(await api.discoverPi());
+    } catch (cause) {
+      setPiUpdate((current) =>
+        current
+          ? { ...current, phase: "error", message: String(cause) }
+          : current,
+      );
+    }
+  }, []);
+
+  const applyPiUpdate = useCallback(async () => {
+    setPiUpdate((current) =>
+      current
+        ? {
+            ...current,
+            phase: current.external ? "installing" : "checking",
+            message: null,
+          }
+        : current,
+    );
+    try {
+      setPiUpdate(await api.applyPiUpdate());
+      setInstall(await api.discoverPi());
+    } catch (cause) {
+      setPiUpdate((current) =>
+        current
+          ? { ...current, phase: "error", message: String(cause) }
+          : current,
+      );
+    }
+  }, []);
+
+  const installPi = useCallback(async () => {
+    try {
+      setPiUpdate(await api.installPi());
     } catch (cause) {
       setPiUpdate((current) =>
         current
@@ -401,22 +558,7 @@ export function useSessions(): UseSessionsResult {
               candidate.info.generation === batch.generation,
           );
           if (runtime) {
-            const opener = runtime.transcript.find(
-              (item) => item.kind === "user",
-            );
-            const openingText = opener?.kind === "user" ? opener.text : "";
-            const derivedTitle = openingText
-              ? deriveSessionTitle(openingText)
-              : null;
-            const projectLabel =
-              runtime.info.projectDir.split(/[\\/]/).filter(Boolean).pop() ??
-              "";
-            const hasDefaultTitle =
-              runtime.info.label === "正在打开…" ||
-              runtime.info.label === projectLabel;
-            const title = hasDefaultTitle
-              ? (derivedTitle ?? runtime.info.label)
-              : runtime.info.label;
+            const title = tabTitle(runtime);
             const outcome = event.aborted
               ? "stopped"
               : turnFailures.current.get(turnKey)
@@ -553,6 +695,7 @@ export function useSessions(): UseSessionsResult {
             envelope.kind === "pi" && envelope.event.type === "agent_settled",
         )
       ) {
+        void refreshAnchors(batch.sessionId, setSessions, batch.generation);
         // Auto-title: once the first turn settles, name the session after
         // the user's opening message when pi has not named it yet.
         const runtime = sessionsRef.current.find(
@@ -560,10 +703,7 @@ export function useSessions(): UseSessionsResult {
         );
         const defaultLabel =
           !runtime ||
-          runtime.info.label === "正在打开…" ||
-          runtime.info.label ===
-            (runtime.info.projectDir.split(/[\\/]/).filter(Boolean).pop() ??
-              "");
+          isDefaultSessionLabel(runtime.info.label, runtime.info.projectDir);
         if (runtime && defaultLabel) {
           const opener = runtime.transcript.find(
             (item) => item.kind === "user",
@@ -666,20 +806,40 @@ export function useSessions(): UseSessionsResult {
     const closing = sessionsRef.current.find(
       (runtime) => runtime.info.id === id,
     );
+    const current = sessionsRef.current;
+    const closingIndex = current.findIndex((runtime) => runtime.info.id === id);
+    if (closing?.opening) {
+      // The tab is still a placeholder: drop it, and close the process that
+      // may already be starting as soon as its snapshot arrives.
+      cancelledOpens.current.add(id);
+      const remaining = current.filter((runtime) => runtime.info.id !== id);
+      setSessions(remaining);
+      setActiveId((active) => {
+        if (active !== id) return active;
+        const nextIndex = Math.min(
+          Math.max(closingIndex, 0),
+          remaining.length - 1,
+        );
+        return remaining[nextIndex]?.info.id ?? null;
+      });
+      return;
+    }
     try {
       await api.closeSession(id);
     } catch (cause) {
       setError(String(cause));
       return;
     }
-    const current = sessionsRef.current;
-    const closingIndex = current.findIndex((runtime) => runtime.info.id === id);
-    const remaining = current.filter((runtime) => runtime.info.id !== id);
+    // Tabs may have opened or closed while the process shut down; never
+    // resurrect the stale list captured before the await.
+    const latest = sessionsRef.current;
+    const latestIndex = latest.findIndex((runtime) => runtime.info.id === id);
+    const remaining = latest.filter((runtime) => runtime.info.id !== id);
     setSessions(remaining);
     setActiveId((active) => {
       if (active !== id) return active;
       const nextIndex = Math.min(
-        Math.max(closingIndex, 0),
+        Math.max(latestIndex, 0),
         remaining.length - 1,
       );
       return remaining[nextIndex]?.info.id ?? null;
@@ -700,6 +860,99 @@ export function useSessions(): UseSessionsResult {
       });
     }
   }, []);
+
+  /**
+   * Open a sidebar history row as a browser-style tab.
+   *
+   * - Already showing that file? Focus it immediately: no RPC at all.
+   * - Still opening? Share the in-flight spawn instead of starting another.
+   * - Otherwise add a tab next to the current ones, with a placeholder the
+   *   user can already see, and replace it with the real snapshot once ready.
+   */
+  const openHistorySession = useCallback(
+    async (projectDir: string, sessionPath: string, preview?: string) => {
+      setError(null);
+      const key = sessionPathKey(sessionPath);
+      const alreadyOpen = sessionsRef.current.find(
+        (runtime) => sessionPathKey(runtime.info.sessionPath) === key,
+      );
+      if (alreadyOpen && !alreadyOpen.opening) {
+        setActiveId(alreadyOpen.info.id);
+        return alreadyOpen.info.id;
+      }
+
+      const inFlight = pendingOpens.current.get(key);
+      if (inFlight) {
+        if (alreadyOpen) setActiveId(alreadyOpen.info.id);
+        return inFlight;
+      }
+
+      const placeholderId = `pending:${key}`;
+      const previousActive = activeId;
+      // Clicking again while the first spawn lands reverses an earlier close.
+      cancelledOpens.current.delete(placeholderId);
+      const info: SessionInfo = {
+        id: placeholderId,
+        label: "正在打开…",
+        projectDir,
+        sessionPath,
+        pid: 0,
+        generation: 0,
+        launchSource: "pending",
+        closed: false,
+      };
+      setSessions((current) =>
+        current.some((runtime) => runtime.info.id === placeholderId)
+          ? current
+          : [...current, { ...emptyRuntime(info), opening: true, preview }],
+      );
+      setActiveId(placeholderId);
+
+      const task = (async () => {
+        try {
+          const snapshot = await api.openSession(projectDir, sessionPath);
+          if (cancelledOpens.current.delete(placeholderId)) {
+            void api
+              .closeSession(snapshot.info.id)
+              .catch((cause) =>
+                console.error("Unable to close cancelled session", cause),
+              );
+            // The tab was closed while loading; make sure neither the
+            // placeholder nor an early "session-opened" ghost survives.
+            setSessions((current) =>
+              current.filter(
+                (runtime) =>
+                  runtime.info.id !== placeholderId &&
+                  runtime.info.id !== snapshot.info.id,
+              ),
+            );
+            return null;
+          }
+          adopt(snapshot, true, placeholderId);
+          return snapshot.info.id;
+        } catch (cause) {
+          cancelledOpens.current.delete(placeholderId);
+          setSessions((current) =>
+            current.filter(
+              (runtime) =>
+                runtime.info.id !== placeholderId &&
+                sessionPathKey(runtime.info.sessionPath) !== key,
+            ),
+          );
+          setActiveId((active) =>
+            active === placeholderId ? previousActive : active,
+          );
+          setError(`打开会话失败：${String(cause)}`);
+          return null;
+        } finally {
+          pendingOpens.current.delete(key);
+        }
+      })();
+      pendingOpens.current.set(key, task);
+      return task;
+    },
+    [activeId, adopt],
+  );
 
   const setDraft = useCallback(
     (id: string, draft: Draft) =>
@@ -931,6 +1184,29 @@ export function useSessions(): UseSessionsResult {
     },
     [activeId, adopt, patch],
   );
+  const navigate = useCallback(
+    async (entryId: string, editorText: string | null) => {
+      const id = activeId;
+      if (!id) return;
+      setError(null);
+      patch(id, (runtime) => ({ ...runtime, busy: true }));
+      try {
+        const snapshot = await api.navigateSession(id, entryId);
+        adopt(snapshot);
+        if (editorText !== null) {
+          patch(snapshot.info.id, (runtime) => ({
+            ...runtime,
+            draft: { text: editorText, images: [] },
+          }));
+        }
+      } catch (cause) {
+        setError(String(cause));
+      } finally {
+        patch(id, (runtime) => ({ ...runtime, busy: false }));
+      }
+    },
+    [activeId, adopt, patch],
+  );
   const fork = useCallback((entryId: string) => branch(entryId), [branch]);
   const clone = useCallback(async () => {
     await branch();
@@ -1089,11 +1365,6 @@ export function useSessions(): UseSessionsResult {
     [sessions, activeId],
   );
 
-  const compatibility = useMemo(
-    () => (install?.found ? checkPiCompatibility(install.version) : null),
-    [install],
-  );
-
   return {
     sessions,
     activeId,
@@ -1104,6 +1375,7 @@ export function useSessions(): UseSessionsResult {
     error,
     setActiveId,
     openProject,
+    openHistorySession,
     closeSession,
     sendTo,
     send,
@@ -1117,6 +1389,7 @@ export function useSessions(): UseSessionsResult {
     rename,
     refreshState,
     dismissToast,
+    navigate,
     fork,
     clone,
     deleteSession,
@@ -1128,7 +1401,8 @@ export function useSessions(): UseSessionsResult {
     settingsPath,
     piUpdate,
     checkPiUpdates,
-    compatibility,
+    applyPiUpdate,
+    installPi,
   };
 }
 
@@ -1144,6 +1418,7 @@ const defaultSettings: Settings = {
   logLevel: "info",
   minimizeToTray: true,
   autoUpdatePi: true,
+  piSetups: [],
 };
 
 /**

@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
+import "@fontsource-variable/inter";
 import App from "./App";
 import "./App.css";
 import "./workbench.css";
@@ -20,7 +21,8 @@ window.addEventListener("error", (event) => {
   log(`window error: ${event.message} @ ${event.filename}:${event.lineno}`);
 });
 window.addEventListener("unhandledrejection", (event) => {
-  const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
+  const reason =
+    event.reason instanceof Error ? event.reason.message : String(event.reason);
   log(`unhandled rejection: ${reason}`);
 });
 

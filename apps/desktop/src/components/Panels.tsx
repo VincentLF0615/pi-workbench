@@ -2,7 +2,13 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import piMark from "../assets/pi-mark.png";
 import { useDialogFocus } from "../lib/useDialogFocus";
 
-import type { PiUpdateStatus, SessionEntry, SlashCommand } from "../lib/types";
+import type {
+  PiSetup,
+  PiUpdateStatus,
+  SearchHit,
+  SessionEntry,
+  SlashCommand,
+} from "../lib/types";
 
 /** A node of the session tree, with a tolerant shape for pi's optional fields. */
 type TreeChild = {
@@ -377,6 +383,34 @@ function themeLabel(theme: string) {
   }
 }
 
+/** One-click font stacks for the settings dialog; `""` keeps the built-in. */
+export const FONT_PRESETS = [
+  {
+    label: "推荐默认",
+    value: "",
+    hint: "内置 Inter + Segoe UI Variable + Noto Sans SC",
+  },
+  {
+    label: "Windows 原生",
+    value:
+      '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif',
+  },
+  {
+    label: "开源思源黑体",
+    value:
+      '"Inter Variable", "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif',
+  },
+  {
+    label: "开源思源宋体",
+    value: '"Noto Serif SC", "Source Han Serif SC", Georgia, serif',
+  },
+  {
+    label: "等宽编程",
+    value:
+      '"JetBrains Mono", "Cascadia Mono", Consolas, "Noto Sans SC", "Microsoft YaHei UI", monospace',
+  },
+] as const;
+
 /** Settings modal. */
 export function SettingsDialog({
   open,
@@ -385,6 +419,7 @@ export function SettingsDialog({
   piVersion,
   piUpdate,
   onCheckPiUpdates,
+  onApplyPiUpdate,
   onChange,
   onClose,
 }: {
@@ -399,11 +434,13 @@ export function SettingsDialog({
     logLevel: string;
     minimizeToTray: boolean;
     autoUpdatePi: boolean;
+    piSetups?: PiSetup[];
   };
   settingsPath: string | null;
   piVersion?: string | null;
   piUpdate: PiUpdateStatus | null;
   onCheckPiUpdates: () => void;
+  onApplyPiUpdate: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onClose: () => void;
 }) {
@@ -475,19 +512,41 @@ export function SettingsDialog({
             </div>
           </label>
 
-          <label className="setting-row">
+          <div className="setting-row font-setting">
             <span className="setting-label">字体</span>
-            <div className="setting-control">
+            <div className="setting-control font-control">
+              <div className="font-chips" role="group" aria-label="字体预设">
+                {FONT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`level-chip font-chip ${settings.fontFamily === preset.value ? "active" : ""}`}
+                    aria-pressed={settings.fontFamily === preset.value}
+                    title={
+                      "hint" in preset && preset.hint
+                        ? preset.hint
+                        : preset.value
+                    }
+                    style={
+                      preset.value ? { fontFamily: preset.value } : undefined
+                    }
+                    onClick={() => onChange({ fontFamily: preset.value })}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
               <input
                 className="input"
-                placeholder="留空使用内置字体栈"
+                aria-label="自定义字体栈"
+                placeholder="留空使用内置字体栈（推荐）"
                 value={settings.fontFamily}
                 onChange={(event) =>
                   onChange({ fontFamily: event.target.value })
                 }
               />
             </div>
-          </label>
+          </div>
 
           <label className="setting-row">
             <span className="setting-label">侧栏宽度</span>
@@ -595,8 +654,9 @@ export function SettingsDialog({
             </div>
           </label>
           <div className="setting-note">
-            每 24
-            小时检查一次。仅更新工作台托管副本，不覆盖本机安装；正在进行的会话不受影响。
+            每 24 小时检查 npm
+            官方源。工作台托管副本会自动下载并校验；本机官方安装只提示更新，点击按钮后运行
+            <code>pi update</code>，不覆盖其文件。正在进行的会话不受影响。
             {piUpdate?.managed && piUpdate.currentVersion
               ? ` 托管版本：${piUpdate.currentVersion}。`
               : ""}
@@ -609,23 +669,52 @@ export function SettingsDialog({
                 className="btn"
                 disabled={
                   piUpdate?.phase === "checking" ||
-                  piUpdate?.phase === "downloading"
+                  piUpdate?.phase === "downloading" ||
+                  piUpdate?.phase === "installing"
                 }
-                onClick={onCheckPiUpdates}
+                onClick={
+                  piUpdate?.updateAvailable ? onApplyPiUpdate : onCheckPiUpdates
+                }
               >
                 {piUpdate?.phase === "checking"
                   ? "正在检查…"
                   : piUpdate?.phase === "downloading"
                     ? "正在下载并验证…"
-                    : "检查更新"}
+                    : piUpdate?.phase === "installing"
+                      ? piUpdate.external
+                        ? "正在运行 pi update…"
+                        : "正在安装…"
+                      : piUpdate?.updateAvailable
+                        ? piUpdate.external
+                          ? "运行 pi update 更新"
+                          : "立即更新 Pi"
+                        : "检查更新"}
               </button>
             </div>
+          </div>
+          <div className="setting-note pi-version-note">
+            当前 Pi：
+            {piUpdate?.currentVersion ?? piVersion ?? "未检测到"}
+            {piUpdate?.source ? ` · 来源：${piUpdate.source}` : ""}
+            {piUpdate?.latestVersion
+              ? ` · npm 最新：${piUpdate.latestVersion}`
+              : ""}
+            {piUpdate?.updateAvailable
+              ? " · 有可用更新"
+              : piUpdate?.downloaded
+                ? " · 已下载，新会话生效"
+                : ""}
           </div>
           {piUpdate?.message && (
             <p className="setting-note" role="status">
               {piUpdate.message}
             </p>
           )}
+
+          <PiSetupsEditor
+            setups={settings.piSetups ?? []}
+            onChange={(piSetups) => onChange({ piSetups })}
+          />
 
           <section className="about-brand" aria-label="关于 Pi Workbench">
             <img src={piMark} alt="Pi Workbench 图标" />
@@ -640,7 +729,7 @@ export function SettingsDialog({
               </p>
               <p>
                 个人使用的非官方桌面客户端，未获 Pi / Earendil
-                官方背书；图标为本项目原创设计。
+                官方背书；应用图标由 ChatGPT 绘制。
               </p>
             </div>
           </section>
@@ -654,6 +743,300 @@ export function SettingsDialog({
         <div className="modal-actions">
           <button type="button" className="btn primary" onClick={requestClose}>
             完成
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function blankSetup(): PiSetup {
+  return {
+    name: "新配置",
+    agentDir: "",
+    executable: "",
+    args: [],
+    env: [],
+    projects: [],
+  };
+}
+
+function linesOf(text: string): string[] {
+  return text.split("\n");
+}
+
+function formatEnv(env: PiSetup["env"]): string {
+  return env
+    .map((pair) => (pair.key ? `${pair.key}=${pair.value}` : pair.value))
+    .join("\n");
+}
+
+function parseEnv(text: string): PiSetup["env"] {
+  return text.split("\n").map((line) => {
+    const at = line.indexOf("=");
+    if (at <= 0) return { key: "", value: line };
+    return { key: line.slice(0, at).trim(), value: line.slice(at + 1) };
+  });
+}
+
+/** Named pi installations. Each one is used by the projects listed on it. */
+function PiSetupsEditor({
+  setups,
+  onChange,
+}: {
+  setups: PiSetup[];
+  onChange: (setups: PiSetup[]) => void;
+}) {
+  const update = (index: number, patch: Partial<PiSetup>) => {
+    onChange(
+      setups.map((setup, i) => (i === index ? { ...setup, ...patch } : setup)),
+    );
+  };
+  return (
+    <section className="setup-section" aria-label="Pi 配置">
+      <div className="setting-note">
+        按项目使用不同的 Pi。agent 目录会作为该项目的
+        PI_CODING_AGENT_DIR，会话也从那里读取。已打开的会话要关掉重开才换配置。
+      </div>
+      {setups.map((setup, index) => (
+        <div className="setup-card" key={index}>
+          <label className="setting-row">
+            <span className="setting-label">名称</span>
+            <input
+              className="input"
+              value={setup.name}
+              onChange={(event) => update(index, { name: event.target.value })}
+            />
+          </label>
+          <label className="setting-row">
+            <span className="setting-label">agent 目录</span>
+            <input
+              className="input"
+              placeholder="例如 D:\pi-agents\lab"
+              value={setup.agentDir}
+              onChange={(event) =>
+                update(index, { agentDir: event.target.value })
+              }
+            />
+          </label>
+          <label className="setting-row">
+            <span className="setting-label">可执行文件</span>
+            <input
+              className="input"
+              placeholder="留空则自动寻找 pi"
+              value={setup.executable}
+              onChange={(event) =>
+                update(index, { executable: event.target.value })
+              }
+            />
+          </label>
+          <label className="setting-row setup-block">
+            <span className="setting-label">项目目录</span>
+            <textarea
+              className="input setup-text"
+              rows={3}
+              placeholder="每行一个项目路径"
+              value={setup.projects.join("\n")}
+              onChange={(event) =>
+                update(index, { projects: linesOf(event.target.value) })
+              }
+            />
+          </label>
+          <label className="setting-row setup-block">
+            <span className="setting-label">环境变量</span>
+            <textarea
+              className="input setup-text"
+              rows={3}
+              placeholder={"每行 KEY=VALUE"}
+              value={formatEnv(setup.env)}
+              onChange={(event) =>
+                update(index, { env: parseEnv(event.target.value) })
+              }
+            />
+          </label>
+          <label className="setting-row setup-block">
+            <span className="setting-label">额外参数</span>
+            <textarea
+              className="input setup-text"
+              rows={2}
+              placeholder="每行一个参数，不经过 shell"
+              value={setup.args.join("\n")}
+              onChange={(event) =>
+                update(index, { args: linesOf(event.target.value) })
+              }
+            />
+          </label>
+          <div className="setting-row">
+            <span className="setting-label" />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onChange(setups.filter((_, i) => i !== index))}
+            >
+              删除这个配置
+            </button>
+          </div>
+        </div>
+      ))}
+      <div className="setting-row">
+        <span className="setting-label">Pi 配置</span>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onChange([...setups, blankSetup()])}
+        >
+          添加配置
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Search user and assistant text across session files. */
+export function SearchDialog({
+  open,
+  onClose,
+  onSearch,
+  onOpenHit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSearch: (request: {
+    query: string;
+    caseSensitive: boolean;
+    wholeWord: boolean;
+    regex: boolean;
+  }) => Promise<SearchHit[]>;
+  onOpenHit: (hit: SearchHit) => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const { requestClose, onKeyDown } = useDialogFocus({
+    open,
+    onClose,
+    dialogRef,
+  });
+  const [query, setQuery] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const requestId = useRef(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const text = query.trim();
+    if (!text) {
+      setHits([]);
+      setError(null);
+      setSearching(false);
+      return;
+    }
+    const id = ++requestId.current;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void onSearch({ query: text, caseSensitive, wholeWord, regex })
+        .then((next) => {
+          if (id !== requestId.current) return;
+          setHits(next);
+          setError(null);
+        })
+        .catch((cause) => {
+          if (id !== requestId.current) return;
+          setHits([]);
+          setError(String(cause));
+        })
+        .finally(() => {
+          if (id === requestId.current) setSearching(false);
+        });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [open, query, caseSensitive, wholeWord, regex, onSearch]);
+
+  if (!open) return null;
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div className="modal-title" id={titleId}>
+          搜索会话
+        </div>
+        <div className="modal-body">
+          <input
+            className="input"
+            autoFocus
+            placeholder="搜索你的消息和 pi 的回答"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <div className="search-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={caseSensitive}
+                onChange={(event) => setCaseSensitive(event.target.checked)}
+              />
+              区分大小写
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={wholeWord}
+                onChange={(event) => setWholeWord(event.target.checked)}
+              />
+              全词
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={regex}
+                onChange={(event) => setRegex(event.target.checked)}
+              />
+              正则
+            </label>
+          </div>
+          <p className="setting-note">
+            不搜索工具输出。每条消息只显示第一处匹配。
+            {searching ? " 正在搜索…" : hits.length ? ` ${hits.length} 条` : ""}
+          </p>
+          {error && (
+            <p className="setting-note" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="search-hits">
+            {hits.map((hit) => (
+              <button
+                key={`${hit.sessionPath}:${hit.entryId}`}
+                type="button"
+                className="fork-item search-hit"
+                onClick={() => onOpenHit(hit)}
+              >
+                <span className="search-hit-title">
+                  {hit.role === "user" ? "你" : "pi"} · {hit.title || "会话"}
+                </span>
+                <span className="search-hit-excerpt">{hit.excerpt}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={requestClose}>
+            关闭
           </button>
         </div>
       </div>

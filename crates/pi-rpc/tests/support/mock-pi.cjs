@@ -9,6 +9,8 @@ let sequence = 0, compact = null, cancelSwitch = false, cancelBranch = false, fa
 let streamTimer=null, streamText='';
 let queued={steering:[],followUp:[]}, failClearQueue=false, failAbort=false;
 const controlLog=[];
+// Snapshot RPCs in order: proves the host takes exactly one per open.
+const snapshotLog=[];
 function finishStream(aborted) {
   if(!streamTimer)return;
   clearInterval(streamTimer);streamTimer=null;
@@ -37,9 +39,9 @@ const input = readline.createInterface({input:process.stdin});
 input.on('line', line => {
   const request=JSON.parse(line);
   switch(request.type) {
-    case 'get_state': return reply(request,{sessionFile,sessionId:'mock-session',sessionName:path.basename(sessionFile),model,isStreaming:false,isCompacting:!!compact});
-    case 'get_messages': return reply(request,{messages});
-    case 'get_session_stats': return reply(request,{tokens:{total:123,input:100,output:23,cacheRead:0,cacheWrite:0},cost:0,contextUsage:{tokens:80,contextWindow:10000,percent:0.8}});
+    case 'get_state': snapshotLog.push('get_state'); return reply(request,{sessionFile,sessionId:'mock-session',sessionName:path.basename(sessionFile),model,isStreaming:false,isCompacting:!!compact});
+    case 'get_messages': snapshotLog.push('get_messages'); return reply(request,{messages});
+    case 'get_session_stats': snapshotLog.push('get_session_stats'); return reply(request,{tokens:{total:123,input:100,output:23,cacheRead:0,cacheWrite:0},cost:0,contextUsage:{tokens:80,contextWindow:10000,percent:0.8}});
     case 'compact':
       compact=request;
       emit({type:'compaction_start',reason:'manual'});
@@ -58,6 +60,7 @@ input.on('line', line => {
     case 'fail_clear_queue': failClearQueue=true; return reply(request);
     case 'fail_abort': failAbort=true; return reply(request);
     case 'get_control_log': return reply(request,{controlLog});
+    case 'get_snapshot_log': return reply(request,{snapshotLog});
     case 'clear_queue': {
       controlLog.push('clear_queue');
       if(failClearQueue){failClearQueue=false;return fail(request,'simulated clear queue failure');}
@@ -85,7 +88,7 @@ input.on('line', line => {
       sessionFile=request.sessionPath; persist(sessionFile); return reply(request,{cancelled:false});
     case 'new_session': sessionFile=path.join(process.cwd(),`new-${process.pid}-${++sequence}.jsonl`);persist(sessionFile);return reply(request,{cancelled:false});
     case 'get_tree': return reply(request,{tree:[]});
-    case 'get_commands': return reply(request,{commands:[]});
+    case 'get_commands': return reply(request,{commands:[{name:'pi-workbench-navigate',description:'move the leaf',source:'extension'}]});
     case 'get_available_models': return reply(request,{models:[model]});
     case 'prompt': case 'steer': case 'follow_up':
       if(streamTimer && request.type!=='prompt') {
@@ -93,6 +96,10 @@ input.on('line', line => {
         queued[bucket].push(request.message);
         emit({type:'queue_update',...queued});
         return reply(request,{disposition:'queued'});
+      }
+      if(request.type==='prompt' && typeof request.message==='string' && request.message.startsWith('/pi-workbench-navigate ')) {
+        controlLog.push(request.message);
+        return reply(request,{disposition:'handled'});
       }
       if(request.type==='prompt' && request.message==='demo:extension') {
         emit({type:'extension_ui_request',id:'demo-notify',method:'notify',notifyType:'warning',message:'离线扩展警告'});

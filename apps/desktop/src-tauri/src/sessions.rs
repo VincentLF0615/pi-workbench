@@ -93,8 +93,61 @@ pub fn list_sessions(sessions_dir: Option<&Path>) -> Vec<ProjectGroup> {
         .collect()
 }
 
+/// Default sessions plus every configured setup's `agentDir/sessions`.
+pub fn session_roots(setups: &[crate::settings::PiSetup]) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(dir) = default_sessions_dir() {
+        roots.push(dir);
+    }
+    for setup in setups {
+        let agent = setup.agent_dir.trim();
+        if agent.is_empty() {
+            continue;
+        }
+        let dir = Path::new(agent).join("sessions");
+        if dir.is_dir() {
+            roots.push(dir);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    roots.retain(|path| seen.insert(crate::session::path_key(path)));
+    roots
+}
+
+/// Every session the sidebar should show, including ones stored by a setup.
+pub fn list_all() -> Vec<ProjectGroup> {
+    let roots = session_roots(&crate::settings::load().pi_setups);
+    let mut groups: std::collections::BTreeMap<String, Vec<SessionFile>> = Default::default();
+    let mut seen = std::collections::HashSet::new();
+    for root in roots {
+        for group in list_sessions(Some(&root)) {
+            let bucket = groups.entry(group.cwd).or_default();
+            for file in group.sessions {
+                if seen.insert(crate::session::path_key(Path::new(&file.path))) {
+                    bucket.push(file);
+                }
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(cwd, mut sessions)| {
+            #[allow(clippy::unnecessary_sort_by)]
+            sessions.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+            ProjectGroup { cwd, sessions }
+        })
+        .collect()
+}
+
 /// Sessions for one working directory.
 pub fn sessions_for(cwd: &str, sessions_dir: Option<&Path>) -> Vec<SessionFile> {
+    if sessions_dir.is_none() {
+        return list_all()
+            .into_iter()
+            .find(|group| group.cwd == cwd)
+            .map(|group| group.sessions)
+            .unwrap_or_default();
+    }
     list_sessions(sessions_dir)
         .into_iter()
         .find(|group| group.cwd == cwd)
@@ -237,7 +290,7 @@ pub fn read_session_file(path: &Path) -> Option<SessionFile> {
     Some(result)
 }
 
-fn message_text(message: &serde_json::Value) -> String {
+pub(crate) fn message_text(message: &serde_json::Value) -> String {
     match message.get("content") {
         Some(serde_json::Value::String(text)) => text.clone(),
         Some(serde_json::Value::Array(blocks)) => blocks
@@ -255,7 +308,7 @@ fn message_text(message: &serde_json::Value) -> String {
     }
 }
 
-fn truncate(text: &str, max: usize) -> String {
+pub(crate) fn truncate(text: &str, max: usize) -> String {
     let first_line = text.lines().next().unwrap_or("").trim();
     if first_line.chars().count() <= max {
         first_line.to_string()

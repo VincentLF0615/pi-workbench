@@ -3,30 +3,38 @@
 Pi Workbench 是个人使用的非官方 Pi 桌面客户端，与 Pi 或 Earendil 无官方
 隶属、赞助或背书关系。
 
-## 应用图标（原创设计）
+## 应用图标（ChatGPT 绘制）
 
-本项目当前的应用图标为**原创设计**：「折纸 π」——彩虹渐变的屋顶
-横杠（品红→紫→蓝→粉→黄）压在紫罗兰色左腿与青蓝→薄荷绿右腿之上，
-柱间保留深色空腔，折痕处有高光。图标为**透明背景**：脚本从设计源稿
-裁切母本后把深色底泛洪抠除，字形悬浮于系统背景之上，浅色/深色主题
-皆可。设计源稿存于
-`docs/icon-reference/pi-workbench-icon-board.png`，
-`tools/make-icons.py` 从源稿抠底、居中并重采样出全部尺寸。配色取自
-Pi 公开品牌形象的色板气质，构图不复现任何官方标志。
+本项目当前的应用图标由 **ChatGPT 绘制**：石墨灰色（约 `#363940`）的 π 字形，
+右腿折成工作台台面，斜置的淡蓝紫笔记本电脑与右上角紫蓝圆点构成
+「人 + 设备」的意象，整体读作「π + workbench」。
 
-- 设计稿与导出脚本：`tools/make-icons.py`（Pillow 绘制，4 倍超采样）
-- 应用内品牌图：`apps/desktop/src/assets/pi-mark.png`
-- 桌面图标：`apps/desktop/src-tauri/icons/`（含多尺寸 `.ico` 与 `.icns`）
+- 设计源图：`docs/icon-reference/chatgpt-logo-source.png`（白底，下半部分带
+  `pi Workbench` 字样，**不进入任何产物**）
+- 生成脚本：`tools/make-icons.py`——只裁切源图上方的图形标志
+  （`y=366..753`），把文字行整段丢弃，再按最近墨色投影把白底重抠为 alpha，
+  得到边缘无光晕的透明标志
+- 应用内品牌图：`apps/desktop/src/assets/pi-mark.png`（透明底 + 均匀留白；
+  侧栏与「设置 → 关于」在图片下垫一层白色小圆角徽章，使石墨灰字形在浅色、
+  羊皮纸和暗色主题下都清晰）
+- 桌面图标：`apps/desktop/src-tauri/icons/`（白色圆角方砖 + 冷灰发丝描边，
+  含多尺寸 `.ico`、`.icns` 与 Windows Store 全套 PNG；16px 标题栏和暗色
+  任务栏都保持锐利）
+- 检视图：`python tools/preview-icons.py` 生成
+  `icons/preview-sizes.png`（各尺寸在浅/深底上的放大与 1:1 对照）和
+  `icons/preview-transparent.png`（透明标志在四种底色上的可读性）
 
 ## 历史说明
 
 0.1.0 至 0.1.1 期间，应用曾直接使用 Pi 官方 Press Kit 的彩色标志作为
-图标（获取日期 2026-11-15）。为避免公开分发时的商标问题，现已替换为
-上述原创设计，仅保留配色上的致敬。
+图标（获取日期 2026-11-15）。为避免公开分发时的商标问题，其后替换为
+自绘的「折纸 π」彩虹渐变标志；当前开发版已改用上述由 ChatGPT 绘制的
+石墨灰标志。旧设计源稿 `docs/icon-reference/pi-workbench-icon-board.png`
+仅作历史留存，不再参与构建。
 
 "Pi" 及其官方标志归其相应权利人所有。本项目不主张拥有这些标志，也不
 将代码许可证视为对品牌标识使用范围的额外授权。MIT 许可证仅覆盖本项目
-的代码与原创美术作品，不授予使用 Pi 官方品牌的任何权利。
+的代码与美术作品，不授予使用 Pi 官方品牌的任何权利。
 
 ## 内置 pi agent 的再分发
 

@@ -7,12 +7,14 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AssistantBlock,
   Draft,
   PiBatch,
+  PiEnvelope,
   PiQueues,
   SessionInfo,
   SessionSnapshot,
@@ -42,12 +44,15 @@ const mocks = vi.hoisted(() => ({
   toasts: undefined as
     undefined | ((sessionId: string, message: string) => void),
   opened: undefined as undefined | ((info: SessionInfo) => void),
-  snapshot: undefined as undefined | ((snapshot: SessionSnapshot) => void),
+  updateStatus: undefined as
+    undefined | ((status: import("./lib/types").PiUpdateStatus) => void),
   api: {
     setWindowTitle: vi.fn(),
     discoverPi: vi.fn(),
     getPiUpdateStatus: vi.fn(),
     checkPiUpdates: vi.fn(),
+    applyPiUpdate: vi.fn(),
+    installPi: vi.fn(),
     listProjects: vi.fn(),
     getSettings: vi.fn(),
     settingsLocation: vi.fn(),
@@ -56,10 +61,12 @@ const mocks = vi.hoisted(() => ({
     defaultProjectDir: vi.fn(),
     openSession: vi.fn(),
     closeSession: vi.fn(),
+    switchSession: vi.fn(),
     listSessions: vi.fn(),
     getSessionStats: vi.fn(),
     getState: vi.fn(),
     getTree: vi.fn(),
+    getEntries: vi.fn(async () => ({ entries: [], leafId: null })),
     getSlashCommands: vi.fn(),
     getAvailableModels: vi.fn(),
     getForkMessages: vi.fn(),
@@ -92,10 +99,6 @@ vi.mock("./lib/api", () => ({
     mocks.opened = handler;
     return () => {};
   },
-  onSessionSnapshot: (handler: (snapshot: SessionSnapshot) => void) => {
-    mocks.snapshot = handler;
-    return () => {};
-  },
   onToasts: (handler: (sessionId: string, message: string) => void) => {
     mocks.toasts = handler;
     return () => {
@@ -104,15 +107,24 @@ vi.mock("./lib/api", () => ({
   },
   onOpenRequest: () => () => {},
   onPiUpdated: () => () => {},
+  onPiUpdateStatus: (
+    handler: (status: import("./lib/types").PiUpdateStatus) => void,
+  ) => {
+    mocks.updateStatus = handler;
+    return () => {
+      mocks.updateStatus = undefined;
+    };
+  },
 }));
 import App from "./App";
 import { Composer, ExtensionDialogs } from "./components/Composer";
-import { Transcript } from "./components/Transcript";
+import { extractTurns, Transcript } from "./components/Transcript";
 import { Markdown, ThinkingBlockView } from "./components/Markdown";
 import { ChangesPanel, PreviewPane } from "./components/Dock";
+import { FONT_PRESETS, SettingsDialog } from "./components/Panels";
 import { projectLabel } from "./components/Sidebar";
 import { applyEvent, deriveSessionTitle } from "./lib/transcript";
-import { useSessions } from "./lib/store";
+import { sessionPathKey, tabTitle, useSessions } from "./lib/store";
 import { normalizeStats } from "./lib/stats";
 import { validateImages, MAX_IMAGE_BYTES } from "./lib/images";
 
@@ -154,6 +166,7 @@ const settings: Settings = {
   logLevel: "info",
   minimizeToTray: false,
   autoUpdatePi: true,
+  piSetups: [],
 };
 
 beforeEach(() => {
@@ -179,6 +192,24 @@ beforeEach(() => {
     updateAvailable: false,
     phase: "idle",
   });
+  mocks.api.applyPiUpdate.mockResolvedValue({
+    enabled: true,
+    managed: true,
+    source: "Pi Workbench managed",
+    currentVersion: "1.7.0",
+    latestVersion: "1.7.0",
+    updateAvailable: false,
+    phase: "idle",
+  });
+  mocks.api.installPi.mockResolvedValue({
+    enabled: true,
+    managed: false,
+    external: true,
+    source: "managed install (~/.pi/agent)",
+    currentVersion: "1.10.0",
+    updateAvailable: false,
+    phase: "installing",
+  });
   mocks.api.listProjects.mockResolvedValue([]);
   mocks.api.getSettings.mockResolvedValue(settings);
   mocks.api.settingsLocation.mockResolvedValue("test-settings");
@@ -188,6 +219,7 @@ beforeEach(() => {
   mocks.api.openSession.mockResolvedValue(base);
   mocks.api.listSessions.mockResolvedValue([base.info]);
   mocks.api.closeSession.mockResolvedValue(undefined);
+  mocks.api.switchSession.mockResolvedValue(base);
   mocks.api.getSessionStats.mockResolvedValue(base.stats);
   mocks.api.getState.mockResolvedValue(base.state);
   mocks.api.getTree.mockResolvedValue({ tree: [] });
@@ -269,9 +301,7 @@ describe("session lifecycle", () => {
     const { result } = renderHook(() => useSessions());
     await waitFor(() => expect(result.current.settings).not.toBeNull());
     await act(async () => result.current.openProject("C:/project"));
-    act(() =>
-      mocks.snapshot?.({ ...base, info: { ...base.info, generation: 2 } }),
-    );
+    act(() => mocks.opened?.({ ...base.info, generation: 2 }));
     act(() =>
       mocks.events?.({
         sessionId: "s1",
@@ -337,6 +367,536 @@ describe("session lifecycle", () => {
   });
 });
 
+describe("sidebar history opens browser-style tabs", () => {
+  const targetPath = "C:/sessions/target.jsonl";
+  const target: SessionSnapshot = {
+    ...base,
+    info: {
+      ...base.info,
+      id: "s2",
+      label: "target",
+      sessionPath: targetPath,
+    },
+  };
+
+  async function openBaseTab() {
+    const hook = renderHook(() => useSessions());
+    await waitFor(() => expect(hook.result.current.settings).not.toBeNull());
+    await act(async () => {
+      await hook.result.current.openProject("C:/project");
+    });
+    return hook;
+  }
+
+  it("adds a tab beside the current session instead of replacing it", async () => {
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce(target);
+    const { result } = await openBaseTab();
+    await act(async () => {
+      await result.current.openHistorySession("C:/project", targetPath);
+    });
+    expect(result.current.sessions).toHaveLength(2);
+    expect(result.current.activeId).toBe("s2");
+    expect(mocks.api.switchSession).not.toHaveBeenCalled();
+    expect(mocks.api.closeSession).not.toHaveBeenCalled();
+    expect(mocks.api.openSession).toHaveBeenCalledTimes(2);
+    expect(result.current.settings?.openSessions).toEqual([
+      base.info.sessionPath,
+      targetPath,
+    ]);
+  });
+
+  it("focuses an already-open tab with no RPC, ignoring path casing", async () => {
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockResolvedValueOnce(target);
+    const { result } = await openBaseTab();
+    await act(async () => {
+      await result.current.openProject("C:/project", targetPath);
+    });
+    expect(result.current.activeId).toBe("s2");
+    await act(async () => {
+      await result.current.openHistorySession(
+        "C:/project",
+        "c:/SESSIONS\\ORIGINAL.jsonl",
+        "预览",
+      );
+    });
+    expect(result.current.activeId).toBe("s1");
+    expect(result.current.sessions).toHaveLength(2);
+    expect(mocks.api.openSession).toHaveBeenCalledTimes(2);
+    expect(mocks.api.switchSession).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates rapid clicks on a session that is still opening", async () => {
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    const { result } = await openBaseTab();
+    let first: Promise<string | null> = Promise.resolve(null);
+    let second: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      first = result.current.openHistorySession(
+        "C:/project",
+        targetPath,
+        "历史目标",
+      );
+      second = result.current.openHistorySession(
+        "C:/project",
+        targetPath,
+        "历史目标",
+      );
+    });
+    expect(result.current.sessions).toHaveLength(2);
+    expect(result.current.sessions[1].opening).toBe(true);
+    expect(result.current.active?.opening).toBe(true);
+    expect(tabTitle(result.current.active!)).toBe("历史目标");
+    expect(mocks.api.openSession).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      pending.resolve(target);
+      await Promise.all([first, second]);
+    });
+    expect(result.current.sessions).toHaveLength(2);
+    expect(result.current.sessions.some((runtime) => runtime.opening)).toBe(
+      false,
+    );
+    expect(result.current.activeId).toBe("s2");
+    expect(tabTitle(result.current.active!)).toBe("target");
+  });
+
+  it("keeps one tab when the backend reports the real id mid-load", async () => {
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    const { result } = await openBaseTab();
+    let opening: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      opening = result.current.openHistorySession(
+        "C:/project",
+        targetPath,
+        "历史目标",
+      );
+    });
+    act(() =>
+      mocks.opened?.({
+        ...base.info,
+        id: "s2",
+        label: "正在打开…",
+        sessionPath: targetPath,
+      }),
+    );
+    // The placeholder still owns the file: no duplicate tab, no ghost id.
+    expect(result.current.sessions).toHaveLength(2);
+    expect(
+      result.current.sessions.filter(
+        (runtime) =>
+          sessionPathKey(runtime.info.sessionPath) ===
+          sessionPathKey(targetPath),
+      ),
+    ).toHaveLength(1);
+    expect(
+      result.current.sessions.some((runtime) => runtime.info.id === "s2"),
+    ).toBe(false);
+    await act(async () => {
+      pending.resolve(target);
+      await opening;
+    });
+    expect(result.current.sessions.map((runtime) => runtime.info.id)).toEqual([
+      "s1",
+      "s2",
+    ]);
+    expect(result.current.activeId).toBe("s2");
+  });
+
+  it("leaves no ghost tab when a placeholder is closed after the open event", async () => {
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    const { result } = await openBaseTab();
+    let opening: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      opening = result.current.openHistorySession("C:/project", targetPath);
+    });
+    act(() =>
+      mocks.opened?.({
+        ...base.info,
+        id: "s2",
+        label: "正在打开…",
+        sessionPath: targetPath,
+      }),
+    );
+    const placeholderId = result.current.sessions[1].info.id;
+    await act(async () => {
+      await result.current.closeSession(placeholderId);
+    });
+    expect(result.current.sessions.map((runtime) => runtime.info.id)).toEqual([
+      "s1",
+    ]);
+    await act(async () => {
+      pending.resolve(target);
+      await opening;
+    });
+    expect(result.current.sessions.map((runtime) => runtime.info.id)).toEqual([
+      "s1",
+    ]);
+    expect(result.current.activeId).toBe("s1");
+    expect(mocks.api.closeSession).toHaveBeenCalledWith("s2");
+  });
+
+  it("leaves no ghost tab when the open fails after the open event", async () => {
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    const { result } = await openBaseTab();
+    let opening: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      opening = result.current.openHistorySession("C:/project", targetPath);
+    });
+    act(() =>
+      mocks.opened?.({
+        ...base.info,
+        id: "s2",
+        label: "正在打开…",
+        sessionPath: targetPath,
+      }),
+    );
+    await act(async () => {
+      pending.reject(new Error("spawn failed"));
+      await opening;
+    });
+    expect(result.current.sessions.map((runtime) => runtime.info.id)).toEqual([
+      "s1",
+    ]);
+    expect(result.current.activeId).toBe("s1");
+    expect(result.current.error).toContain("打开会话失败");
+  });
+
+  it("keeps the tab the user switched to while a history session loads", async () => {
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    const { result } = await openBaseTab();
+    let opening: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      opening = result.current.openHistorySession("C:/project", targetPath);
+    });
+    expect(result.current.activeId).not.toBe("s1");
+    act(() => result.current.setActiveId("s1"));
+    await act(async () => {
+      pending.resolve(target);
+      await opening;
+    });
+    expect(result.current.activeId).toBe("s1");
+    expect(result.current.sessions.map((runtime) => runtime.info.id)).toEqual([
+      "s1",
+      "s2",
+    ]);
+    expect(result.current.sessions.some((runtime) => runtime.opening)).toBe(
+      false,
+    );
+  });
+
+  it("removes the placeholder and reports a failed open", async () => {
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockRejectedValueOnce(new Error("spawn failed"));
+    const { result } = await openBaseTab();
+    await act(async () => {
+      await result.current.openHistorySession(
+        "C:/project",
+        targetPath,
+        "历史目标",
+      );
+    });
+    expect(result.current.sessions).toHaveLength(1);
+    expect(result.current.sessions.some((runtime) => runtime.opening)).toBe(
+      false,
+    );
+    expect(result.current.activeId).toBe("s1");
+    expect(result.current.error).toContain("打开会话失败");
+  });
+
+  it("titles a tab from the first user message when pi reports the project name", async () => {
+    mocks.api.openSession.mockResolvedValueOnce({
+      ...base,
+      info: { ...base.info, label: "project" },
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "修复登录跳转问题" }],
+        },
+      ],
+    } as SessionSnapshot);
+    const { result } = await openBaseTab();
+    expect(tabTitle(result.current.sessions[0])).toBe("修复登录跳转问题");
+  });
+
+  it("shows a skeleton and preview title, then the sidebar row marks its tab", async () => {
+    const history = [
+      {
+        path: base.info.sessionPath!,
+        id: "history-original",
+        preview: "原始会话",
+        messageCount: 2,
+        modifiedAt: Date.now(),
+      },
+      {
+        path: targetPath,
+        id: "history-target",
+        preview: "历史目标",
+        messageCount: 4,
+        modifiedAt: Date.now(),
+      },
+    ];
+    const pending = Promise.withResolvers<SessionSnapshot>();
+    mocks.api.listProjects.mockResolvedValue([
+      { cwd: "C:/project", sessions: history },
+    ]);
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    mocks.api.openSession
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(pending.promise);
+    render(<App />);
+    await screen.findByLabelText("消息");
+    const row = await screen.findByText("历史目标");
+    fireEvent.click(row);
+    expect(await screen.findByText("正在打开会话…")).toBeTruthy();
+    const tabs = document.querySelectorAll(".tab");
+    expect(tabs).toHaveLength(2);
+    expect(tabs[1].textContent).toContain("历史目标");
+    await act(async () => {
+      pending.resolve({
+        ...base,
+        info: {
+          ...base.info,
+          id: "s2",
+          label: "历史目标",
+          sessionPath: targetPath,
+        },
+      });
+    });
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(2),
+    );
+    expect(row.closest(".session-row")?.className).toContain("open");
+    expect(row.closest(".session-row")?.className).toContain("active");
+    const opened = Array.from(
+      document.querySelectorAll(".sidebar-section"),
+    ).find((section) => section.textContent?.includes("已打开"));
+    expect(opened?.querySelector(".count")?.textContent).toBe("2");
+  });
+});
+
+describe("tab bar interactions", () => {
+  const secondTabPath = "C:/sessions/target.jsonl";
+
+  async function renderTwoTabs() {
+    const history = [
+      {
+        path: base.info.sessionPath!,
+        id: "h1",
+        preview: "原始会话",
+        messageCount: 1,
+        modifiedAt: Date.now(),
+      },
+      {
+        path: secondTabPath,
+        id: "h2",
+        preview: "历史目标",
+        messageCount: 2,
+        modifiedAt: Date.now(),
+      },
+    ];
+    mocks.api.listProjects.mockResolvedValue([
+      { cwd: "C:/project", sessions: history },
+    ]);
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      openSessions: history.map((session) => session.path),
+    });
+    mocks.api.openSession.mockImplementation(
+      async (_dir: string, path?: string) =>
+        path === secondTabPath
+          ? {
+              ...base,
+              info: {
+                ...base.info,
+                id: "s2",
+                label: "history target",
+                sessionPath: secondTabPath,
+              },
+            }
+          : base,
+    );
+    render(<App />);
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(2),
+    );
+  }
+
+  const activeLabel = () =>
+    document.querySelector(".tab.active .tab-label")?.textContent ?? null;
+
+  it("closes a tab on middle click", async () => {
+    await renderTwoTabs();
+    const second = document.querySelectorAll(".tab")[1];
+    fireEvent(second, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await waitFor(() =>
+      expect(mocks.api.closeSession).toHaveBeenCalledWith("s2"),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(1),
+    );
+    expect(activeLabel()).toBe("original");
+  });
+
+  it("opens a new session in the current project from the + button", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    mocks.api.openSession.mockResolvedValueOnce(base).mockResolvedValueOnce({
+      ...base,
+      info: {
+        ...base.info,
+        id: "s2",
+        label: "新会话",
+        sessionPath: "C:/sessions/new.jsonl",
+      },
+    });
+    render(<App />);
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(1),
+    );
+    fireEvent.click(screen.getByLabelText("新建会话标签"));
+    await waitFor(() =>
+      expect(mocks.api.openSession).toHaveBeenLastCalledWith(
+        "C:/project",
+        undefined,
+      ),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(2),
+    );
+    expect(activeLabel()).toBe("新会话");
+  });
+
+  it("switches with Ctrl+1 and Ctrl+Tab, and closes with Ctrl+W", async () => {
+    await renderTwoTabs();
+    expect(activeLabel()).toBe("history target");
+    fireEvent.keyDown(window, { key: "1", ctrlKey: true });
+    await waitFor(() => expect(activeLabel()).toBe("original"));
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    await waitFor(() => expect(activeLabel()).toBe("history target"));
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(activeLabel()).toBe("original"));
+    fireEvent.keyDown(window, { key: "w", ctrlKey: true });
+    await waitFor(() =>
+      expect(mocks.api.closeSession).toHaveBeenCalledWith("s1"),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll(".tab")).toHaveLength(1),
+    );
+  });
+
+  it("keeps the full title and project path in the tab tooltip", async () => {
+    await renderTwoTabs();
+    const select = document
+      .querySelectorAll(".tab")[0]
+      .querySelector(".tab-select");
+    expect(select?.getAttribute("title")).toContain("original");
+    expect(select?.getAttribute("title")).toContain("C:/project");
+  });
+});
+
+describe("font presets", () => {
+  function renderSettings(
+    fontFamily: string,
+    onChange: (patch: Record<string, unknown>) => void,
+  ) {
+    render(
+      <SettingsDialog
+        open
+        settings={{ ...settings, fontFamily }}
+        settingsPath={null}
+        piUpdate={null}
+        onCheckPiUpdates={() => {}}
+        onApplyPiUpdate={() => {}}
+        onChange={onChange}
+        onClose={() => {}}
+      />,
+    );
+  }
+
+  it("fills the font stack from a one-click chip", () => {
+    const onChange = vi.fn();
+    renderSettings("", onChange);
+    fireEvent.click(screen.getByRole("button", { name: "Windows 原生" }));
+    expect(onChange).toHaveBeenCalledWith({
+      fontFamily: FONT_PRESETS[1].value,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "推荐默认" }));
+    expect(onChange).toHaveBeenLastCalledWith({ fontFamily: "" });
+  });
+
+  it("marks the active preset and still accepts a custom stack", () => {
+    const onChange = vi.fn();
+    renderSettings(FONT_PRESETS[4].value, onChange);
+    expect(
+      screen
+        .getByRole("button", { name: "等宽编程" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    const input = screen.getByLabelText("自定义字体栈");
+    fireEvent.change(input, { target: { value: '"Georgia", serif' } });
+    expect(onChange).toHaveBeenCalledWith({ fontFamily: '"Georgia", serif' });
+  });
+});
+
+describe("tab scroll memory", () => {
+  it("restores the reading position of a returning tab", () => {
+    const item: TranscriptItem = {
+      kind: "user",
+      id: "u-scroll",
+      text: "hello",
+      images: 0,
+    };
+    const first = render(
+      <Transcript sessionId="scroll-tab" items={[item]} busy={false} />,
+    );
+    const scroller = first.container.querySelector(
+      ".transcript",
+    ) as HTMLElement;
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 1000,
+      configurable: true,
+    });
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 400,
+      configurable: true,
+    });
+    scroller.scrollTop = 300;
+    fireEvent.scroll(scroller);
+    first.unmount();
+
+    const again = render(
+      <Transcript sessionId="scroll-tab" items={[item]} busy={false} />,
+    );
+    expect(
+      (again.container.querySelector(".transcript") as HTMLElement).scrollTop,
+    ).toBe(300);
+  });
+});
+
 describe("message queues and stopping", () => {
   it("tracks authoritative queues per session and process generation", async () => {
     const { result } = renderHook(() => useSessions());
@@ -396,9 +956,7 @@ describe("message queues and stopping", () => {
       "other session",
     ]);
 
-    act(() =>
-      mocks.snapshot?.({ ...base, info: { ...base.info, generation: 2 } }),
-    );
+    act(() => mocks.opened?.({ ...base.info, generation: 2 }));
     expect(result.current.sessions[0].queues).toBeNull();
     act(() =>
       mocks.events?.({
@@ -907,6 +1465,60 @@ it("offers a return-to-latest control only after scrolling away", async () => {
   expect(screen.queryByRole("button", { name: "回到最新消息" })).toBeNull();
 });
 
+it("shows a populated transcript at the latest message on its first layout", () => {
+  const scrollHeight = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollHeight",
+  );
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 1400,
+  });
+  try {
+    render(
+      <Transcript
+        items={[
+          { kind: "user", id: "u1", text: "first", images: 0 },
+          { kind: "user", id: "u2", text: "latest", images: 0 },
+        ]}
+        busy={false}
+      />,
+    );
+    const element = document.querySelector(".transcript") as HTMLDivElement;
+    expect(element.scrollTop).toBe(1400);
+    expect(element.style.scrollBehavior).toBe("auto");
+    expect(screen.queryByRole("button", { name: "回到最新消息" })).toBeNull();
+  } finally {
+    if (scrollHeight) {
+      Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+    } else {
+      delete (Element.prototype as { scrollHeight?: number }).scrollHeight;
+    }
+  }
+});
+
+it("does not pull an unpinned reader to the bottom when items arrive", async () => {
+  const first = { kind: "user" as const, id: "u1", text: "hello", images: 0 };
+  const { rerender, container } = render(
+    <Transcript items={[first]} busy={false} />,
+  );
+  const element = container.querySelector(".transcript") as HTMLDivElement;
+  Object.defineProperties(element, {
+    scrollHeight: { value: 1000, configurable: true },
+    clientHeight: { value: 300, configurable: true },
+    scrollTop: { value: 0, writable: true, configurable: true },
+  });
+  fireEvent.scroll(element);
+  await screen.findByRole("button", { name: "回到最新消息" });
+  rerender(
+    <Transcript
+      items={[first, { kind: "user", id: "u2", text: "new", images: 0 }]}
+      busy={false}
+    />,
+  );
+  expect(element.scrollTop).toBe(0);
+});
+
 it("binds scrolling when an empty transcript receives its first message", async () => {
   const { rerender } = render(<Transcript items={[]} busy={false} />);
   rerender(
@@ -925,6 +1537,164 @@ it("binds scrolling when an empty transcript receives its first message", async 
   expect(
     await screen.findByRole("button", { name: "回到最新消息" }),
   ).toBeTruthy();
+});
+
+describe("turn index rail", () => {
+  const user = (id: string, text: string, images = 0): TranscriptItem => ({
+    kind: "user",
+    id,
+    text,
+    images,
+  });
+  const answer = (id: string, text: string): TranscriptItem => ({
+    kind: "assistant",
+    id,
+    blocks: [{ type: "text", text }],
+    streaming: false,
+  });
+  const rail = () => screen.queryByRole("navigation", { name: "对话轮次索引" });
+  const navigation = () => {
+    const found = rail();
+    if (!found) throw new Error("turn index rail is missing");
+    return found;
+  };
+
+  it("stays hidden for zero or one turn and while opening", () => {
+    const { rerender } = render(<Transcript items={[]} busy={false} />);
+    expect(rail()).toBeNull();
+    rerender(<Transcript items={[user("u1", "只有一个问题")]} busy={false} />);
+    expect(rail()).toBeNull();
+    rerender(
+      <Transcript
+        opening
+        items={[user("u1", "第一个问题"), user("u2", "第二个问题")]}
+        busy={false}
+      />,
+    );
+    expect(rail()).toBeNull();
+  });
+
+  it("renders one dot for every turn", () => {
+    render(
+      <Transcript
+        items={[
+          user("u1", "第一个问题"),
+          answer("a1", "第一个回答"),
+          user("u2", "第二个问题"),
+          answer("a2", "第二个回答"),
+          user("u3", "第三个问题"),
+        ]}
+        busy={false}
+      />,
+    );
+    expect(within(navigation()).getAllByRole("button")).toHaveLength(3);
+  });
+
+  it("previews a turn on hover and focus, then hides it", () => {
+    render(
+      <Transcript
+        items={[
+          user("u1", "第一个问题"),
+          answer("a1", "第一个回答"),
+          user("u2", "第二个问题"),
+          answer("a2", "第二个回答"),
+        ]}
+        busy={false}
+      />,
+    );
+    const dots = within(navigation()).getAllByRole("button");
+    fireEvent.mouseEnter(dots[1]);
+    const hovered = screen.getByRole("tooltip");
+    expect(within(hovered).getByText("第二个问题")).toBeTruthy();
+    expect(within(hovered).getByText("第二个回答")).toBeTruthy();
+    expect(hovered.textContent).toContain("2 / 2");
+    fireEvent.mouseLeave(dots[1]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    act(() => dots[0].focus());
+    const focused = screen.getByRole("tooltip");
+    expect(within(focused).getByText("第一个问题")).toBeTruthy();
+    expect(focused.textContent).toContain("1 / 2");
+    act(() => dots[0].blur());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("jumps to a turn and releases the bottom pin", () => {
+    const original = Element.prototype.scrollIntoView;
+    let scrolled: Element | null = null;
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: function (this: Element) {
+        scrolled = this;
+      },
+    });
+    try {
+      render(
+        <Transcript
+          sessionId="turn-rail-jump"
+          items={[
+            user("u1", "第一个问题"),
+            answer("a1", "第一个回答"),
+            user("u2", "第二个问题"),
+            answer("a2", "第二个回答"),
+          ]}
+          busy={false}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "回到最新消息" })).toBeNull();
+      fireEvent.click(within(navigation()).getAllByRole("button")[0]);
+      const target = document.querySelector('[data-turn-id="u1"]');
+      expect(scrolled).toBe(target);
+      expect(target?.classList.contains("entry-focus")).toBe(true);
+      expect(screen.getByRole("button", { name: "回到最新消息" })).toBeTruthy();
+    } finally {
+      if (original) {
+        Element.prototype.scrollIntoView = original;
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    }
+  });
+
+  it("previews the message body instead of a pasted clipboard path", () => {
+    const shot =
+      "C:\\Users\\LuoFeng\\AppData\\Local\\Temp\\pi-clipboard-a2c3dafc-1a.png";
+    render(
+      <Transcript
+        items={[
+          user("u1", `${shot}\n登录页白屏`),
+          answer("a1", "检查渲染"),
+          user("u2", "第二个问题"),
+          answer("a2", "第二个回答"),
+        ]}
+        busy={false}
+      />,
+    );
+    fireEvent.mouseEnter(within(navigation()).getAllByRole("button")[0]);
+    const card = screen.getByRole("tooltip");
+    expect(card.textContent).toContain("登录页白屏");
+    expect(card.textContent).not.toContain("pi-clipboard");
+  });
+
+  it("labels an image-only turn and summarizes tool-only replies", () => {
+    const shot =
+      "C:\\Users\\LuoFeng\\AppData\\Local\\Temp\\pi-clipboard-a2c3dafc-1a.png";
+    const turns = extractTurns([
+      user("u1", shot, 1),
+      {
+        kind: "assistant",
+        id: "a1",
+        blocks: [
+          { type: "thinking", thinking: "先看一下" },
+          { type: "toolCall", id: "t1", name: "read", arguments: {} },
+        ],
+        streaming: false,
+      },
+    ]);
+    expect(turns[0].prompt).toBe("图片消息 × 1");
+    expect(turns[0].reply).toBe("执行了 1 项工具调用");
+    expect(extractTurns([user("u2", "没有回复")])[0].reply).toBe("暂无回复");
+  });
 });
 
 it("collapses Bash output until requested", async () => {
@@ -1086,9 +1856,7 @@ it("clears extension state when a session process is replaced", async () => {
     }),
   );
   expect(result.current.active?.extensionStatuses.build).toBe("Building…");
-  act(() =>
-    mocks.snapshot?.({ ...base, info: { ...base.info, generation: 2 } }),
-  );
+  act(() => mocks.opened?.({ ...base.info, generation: 2 }));
   expect(result.current.active?.extensionStatuses).toEqual({});
   expect(result.current.active?.extensionWidgets).toEqual({});
   expect(result.current.active?.windowTitle).toBeUndefined();
@@ -1188,6 +1956,59 @@ describe("thinking collapse", () => {
   });
 });
 
+describe("user message echo", () => {
+  const echo = (text: string): PiEnvelope => ({
+    kind: "pi",
+    event: {
+      type: "message_start",
+      message: { role: "user", content: text },
+    },
+  });
+  const sent = (id: string, text: string): TranscriptItem => ({
+    kind: "user",
+    id,
+    text,
+    images: 0,
+  });
+  const userRows = (items: TranscriptItem[]) =>
+    items.flatMap((item) => (item.kind === "user" ? [item] : []));
+
+  it("keeps the local row when a status line arrived before the echo", () => {
+    const items: TranscriptItem[] = [
+      sent("u1", "继续"),
+      { kind: "info", id: "i1", text: "请求失败，3s 后重试", tone: "warn" },
+    ];
+    const result = applyEvent(items, echo("继续"), true);
+    expect(userRows(result.items).map((row) => row.id)).toEqual(["u1"]);
+  });
+
+  it("keeps the local row across a compaction card", () => {
+    const items: TranscriptItem[] = [
+      sent("u1", "继续"),
+      { kind: "compaction", id: "c1", summary: "", reason: "context" },
+    ];
+    const result = applyEvent(items, echo("继续"), true);
+    expect(userRows(result.items)).toHaveLength(1);
+  });
+
+  it("pairs two identical sends with their echoes in order", () => {
+    let items: TranscriptItem[] = [sent("u1", "继续")];
+    items = applyEvent(items, echo("继续"), true).items;
+    items = [...items, sent("u2", "继续")];
+    items = applyEvent(items, echo("继续"), true).items;
+    expect(userRows(items).map((row) => row.id)).toEqual(["u1", "u2"]);
+  });
+
+  it("appends a message that follows an assistant reply", () => {
+    const items: TranscriptItem[] = [
+      { kind: "user", id: "u1", text: "继续", images: 0 },
+      { kind: "assistant", id: "a1", blocks: [], streaming: false },
+    ];
+    const result = applyEvent(items, echo("继续"), true);
+    expect(userRows(result.items)).toHaveLength(2);
+  });
+});
+
 describe("changed files card", () => {
   const toolItem = (id: string, name: string, path: string) => ({
     kind: "tool" as const,
@@ -1248,6 +2069,177 @@ describe("changed files card", () => {
   });
 });
 
+describe("retry and streaming events", () => {
+  const envelope = (event: PiEnvelope): PiEnvelope => event;
+
+  const apply = (items: TranscriptItem[], event: PiEnvelope) =>
+    applyEvent(items, envelope(event), false);
+
+  const infoRows = (items: TranscriptItem[]) =>
+    items.flatMap((item) => (item.kind === "info" ? [item] : []));
+
+  it("renders summarization retry events without dropping earlier rows", () => {
+    let items: TranscriptItem[] = [
+      { kind: "info", id: "old", text: "earlier", tone: "info" },
+    ];
+    items = apply(items, {
+      kind: "pi",
+      event: {
+        type: "summarization_retry_scheduled",
+        attempt: 2,
+        maxAttempts: 3,
+        delayMs: 2500,
+        errorMessage: "terminated",
+      },
+    }).items;
+    items = apply(items, {
+      kind: "pi",
+      event: {
+        type: "summarization_retry_attempt_start",
+        source: "compaction",
+        reason: "threshold",
+      },
+    }).items;
+    items = apply(items, {
+      kind: "pi",
+      event: {
+        type: "summarization_retry_attempt_start",
+        source: "branchSummary",
+      },
+    }).items;
+    items = apply(items, {
+      kind: "pi",
+      event: { type: "summarization_retry_finished" },
+    }).items;
+
+    expect(items).toHaveLength(5);
+    expect(infoRows(items).map((row) => [row.text, row.tone])).toEqual([
+      ["earlier", "info"],
+      ["摘要请求失败，3s 后重试（2/3）：terminated", "warn"],
+      ["压缩重试开始（threshold）", "info"],
+      ["分支摘要重试开始", "info"],
+      ["摘要重试已结束", "info"],
+    ]);
+  });
+
+  it("appends bash updates only to the last existing bash row", () => {
+    const items: TranscriptItem[] = [
+      {
+        kind: "bash",
+        id: "b1",
+        command: "one",
+        output: "first\n",
+        exitCode: 0,
+      },
+      { kind: "user", id: "u1", text: "hello", images: 0 },
+      {
+        kind: "bash",
+        id: "b2",
+        command: "two",
+        output: "",
+        exitCode: null,
+      },
+    ];
+    const updated = apply(items, {
+      kind: "pi",
+      event: {
+        type: "bash_execution_update",
+        id: "req-1",
+        delta: "streamed\n",
+      },
+    }).items;
+    expect(updated).toHaveLength(items.length);
+    expect(updated[0]).toMatchObject({ output: "first\n" });
+    expect(updated[2]).toMatchObject({ output: "streamed\n" });
+
+    const noBash = apply(
+      [{ kind: "user", id: "u1", text: "hello", images: 0 }],
+      {
+        kind: "pi",
+        event: {
+          type: "bash_execution_update",
+          id: "req-1",
+          delta: "ignored\n",
+        },
+      },
+    );
+    expect(noBash.items).toEqual([
+      { kind: "user", id: "u1", text: "hello", images: 0 },
+    ]);
+  });
+
+  it("sets and preserves an assistant stream error across message_end", () => {
+    let items: TranscriptItem[] = [
+      {
+        kind: "assistant",
+        id: "a1",
+        blocks: [{ type: "text", text: "partial" }],
+        streaming: true,
+      },
+    ];
+    items = apply(items, {
+      kind: "pi",
+      event: {
+        type: "message_update",
+        usage: {} as never,
+        assistantMessageEvent: {
+          type: "error",
+          reason: "error",
+          error: { message: "provider failed" },
+        },
+      },
+    }).items;
+    expect(items[0]).toMatchObject({ errorMessage: "provider failed" });
+
+    items = apply(items, {
+      kind: "pi",
+      event: {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "final" }],
+          stopReason: "error",
+        },
+      },
+    }).items;
+    expect(items[0]).toMatchObject({
+      kind: "assistant",
+      streaming: false,
+      errorMessage: "provider failed",
+    });
+  });
+
+  it("ignores a stream error without a usable message", () => {
+    const original: TranscriptItem[] = [
+      {
+        kind: "assistant",
+        id: "a1",
+        blocks: [{ type: "text", text: "partial" }],
+        streaming: true,
+      },
+    ];
+    const result = apply(original, {
+      kind: "pi",
+      event: {
+        type: "message_update",
+        usage: {} as never,
+        assistantMessageEvent: { type: "error", reason: "error" },
+      },
+    });
+    expect(result.items).toEqual(original);
+
+    const blank = apply(original, {
+      kind: "pi",
+      event: {
+        type: "message_update",
+        usage: {} as never,
+        assistantMessageEvent: { type: "error", reason: "error", error: "  " },
+      },
+    });
+    expect(blank.items).toEqual(original);
+  });
+});
+
 describe("project naming", () => {
   it("shows the last path segment as the project name", () => {
     expect(projectLabel("E:\\work\\pi-workbench")).toBe("pi-workbench");
@@ -1284,6 +2276,19 @@ describe("session auto-title", () => {
     ).toBe("修复 main.rs 的 编译错误");
     expect(deriveSessionTitle("```rust\nfn main() {}\n```")).toBeNull();
     expect(deriveSessionTitle("   ")).toBeNull();
+  });
+
+  it("skips pasted clipboard screenshots ahead of the real message", () => {
+    const shot =
+      "C:\\Users\\LuoFeng\\AppData\\Local\\Temp\\pi-clipboard-a2c3dafc-1a.png";
+    expect(deriveSessionTitle(`${shot}\n看一下这个报错怎么修`)).toBe(
+      "看一下这个报错怎么修",
+    );
+    expect(deriveSessionTitle(`![shot](${shot})\r\n\r\n登录页白屏`)).toBe(
+      "登录页白屏",
+    );
+    // A message that is only a pasted path still needs some title.
+    expect(deriveSessionTitle(shot)).toBe("pi-clipboard-a2c3dafc-1a…");
   });
 });
 
@@ -1714,6 +2719,109 @@ describe("session completion details", () => {
     expect(
       screen.getAllByRole("button", { name: "关闭original的错误提示" }),
     ).toHaveLength(2);
+  });
+});
+
+describe("Pi install and update visibility", () => {
+  beforeEach(() => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+  });
+
+  it("does not show a tested-version warning for a newer official pi", async () => {
+    mocks.api.discoverPi.mockResolvedValue({
+      found: true,
+      version: "1.10.0",
+      source: "managed install (~/.pi/agent)",
+    });
+    render(<App />);
+    await screen.findByLabelText("消息");
+    expect(screen.queryByText(/比测试版本/)).toBeNull();
+    expect(screen.queryByText(/未验证/)).toBeNull();
+    expect(document.querySelector(".pi-update-badge")).toBeNull();
+  });
+
+  it("shows a real update for an external official install and applies it on demand", async () => {
+    mocks.api.discoverPi.mockResolvedValue({
+      found: true,
+      version: "1.10.0",
+      source: "managed install (~/.pi/agent)",
+    });
+    mocks.api.getPiUpdateStatus.mockResolvedValue({
+      enabled: true,
+      managed: false,
+      external: true,
+      source: "managed install (~/.pi/agent)",
+      currentVersion: "1.10.0",
+      latestVersion: "1.11.0",
+      updateAvailable: true,
+      phase: "idle",
+    });
+    render(<App />);
+    await screen.findByLabelText("消息");
+    const badge = await screen.findByRole("button", {
+      name: "Pi 有更新 · v1.11.0",
+    });
+    fireEvent.click(badge);
+    const apply = await screen.findByRole("button", {
+      name: "运行 pi update 更新",
+    });
+    fireEvent.click(apply);
+    await waitFor(() => expect(mocks.api.applyPiUpdate).toHaveBeenCalled());
+  });
+
+  it("follows backend update events without polling", async () => {
+    render(<App />);
+    await screen.findByLabelText("消息");
+    act(() => {
+      mocks.updateStatus?.({
+        enabled: true,
+        managed: true,
+        external: false,
+        source: "Pi Workbench managed (C:/pi)",
+        currentVersion: "1.9.0",
+        latestVersion: "1.10.0",
+        updateAvailable: true,
+        phase: "downloading",
+        message: null,
+      });
+    });
+    expect(
+      await screen.findByRole("button", {
+        name: "正在拉取 Pi v1.10.0",
+      }),
+    ).toBeTruthy();
+    act(() => {
+      mocks.updateStatus?.({
+        enabled: true,
+        managed: true,
+        external: false,
+        source: "Pi Workbench managed (C:/pi)",
+        currentVersion: "1.10.0",
+        latestVersion: "1.10.0",
+        updateAvailable: false,
+        downloaded: true,
+        phase: "idle",
+        message: "Pi 已更新到 1.10.0，新会话将使用新版本",
+      });
+    });
+    expect(
+      await screen.findByRole("button", { name: "Pi 已更新 · v1.10.0" }),
+    ).toBeTruthy();
+  });
+
+  it("offers the official installer when no pi is found", async () => {
+    mocks.api.discoverPi.mockResolvedValue({
+      found: false,
+      error: "no pi or Node.js found",
+    });
+    mocks.api.getSettings.mockResolvedValue({ ...settings, lastProject: null });
+    render(<App />);
+    expect(await screen.findByText(/没有找到 pi/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "从官网安装 Pi" }));
+    await waitFor(() => expect(mocks.api.installPi).toHaveBeenCalled());
   });
 });
 

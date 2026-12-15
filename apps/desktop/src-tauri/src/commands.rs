@@ -112,9 +112,87 @@ pub async fn check_pi_updates(
     crate::pi_updates::run(app, state, true).await
 }
 
+/// User explicitly asked to apply the detected update. Workbench-owned copies
+/// are downloaded atomically; an official `~/.pi/agent` install is updated by
+/// `pi update` in a visible terminal, never by overwriting its files here.
+#[tauri::command]
+pub async fn apply_pi_update(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<crate::pi_updates::PiUpdateState>>,
+) -> Result<crate::pi_updates::PiUpdateStatus, String> {
+    let status = state.get();
+    if status.external {
+        if !status.update_available {
+            let state = Arc::clone(state.inner());
+            return crate::pi_updates::run(app, state, true).await;
+        }
+        let spec = pi_rpc::discover::discover(None).map_err(|error| error.to_string())?;
+        let child = crate::pi_updates::spawn_external_update(&spec)?;
+        state.patch(|status| {
+            status.phase = "installing".into();
+            status.message = Some("已在终端中运行 pi update，完成后会自动刷新版本".into());
+        });
+        crate::pi_updates::emit_status(&app, &state);
+        watch_external_process(app, Arc::clone(state.inner()), child, "Pi 更新");
+        return Ok(state.get());
+    }
+    let state = Arc::clone(state.inner());
+    crate::pi_updates::run(app, state, true).await
+}
+
+/// First-run helper: fetch and run the official installer from pi.dev.
+#[tauri::command]
+pub async fn install_pi(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<crate::pi_updates::PiUpdateState>>,
+) -> Result<crate::pi_updates::PiUpdateStatus, String> {
+    let status = state.get();
+    if matches!(
+        status.phase.as_str(),
+        "checking" | "downloading" | "installing"
+    ) {
+        return Err("另一个 Pi 安装或更新任务正在运行".into());
+    }
+    let child = crate::pi_updates::spawn_official_installer()?;
+    state.patch(|status| {
+        status.phase = "installing".into();
+        status.message = Some("正在从官网安装 Pi，请在弹出的终端中完成安装…".into());
+    });
+    crate::pi_updates::emit_status(&app, &state);
+    watch_external_process(app, Arc::clone(state.inner()), child, "Pi 安装");
+    Ok(state.get())
+}
+
+/// Wait for an external console process, then reconcile discovery and run a
+/// metadata check so a newly installed/updated pi shows up immediately.
+fn watch_external_process(
+    app: tauri::AppHandle,
+    state: Arc<crate::pi_updates::PiUpdateState>,
+    mut child: std::process::Child,
+    action: &'static str,
+) {
+    tauri::async_runtime::spawn(async move {
+        let succeeded = tauri::async_runtime::spawn_blocking(move || child.wait())
+            .await
+            .is_ok_and(|result| result.is_ok_and(|status| status.success()));
+        state.patch(|status| {
+            status.phase = "idle".into();
+            status.message = Some(if succeeded {
+                format!("{action}完成，正在刷新 Pi 状态…")
+            } else {
+                format!("{action}未完成或已取消，可稍后重试")
+            });
+        });
+        let status = crate::pi_updates::reconcile(&app, &state);
+        if status.enabled {
+            let _ = crate::pi_updates::run(app, state, true).await;
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn list_projects() -> Result<Vec<sessions::ProjectGroup>, String> {
-    tauri::async_runtime::spawn_blocking(|| sessions::list_sessions(None))
+    tauri::async_runtime::spawn_blocking(sessions::list_all)
         .await
         .map_err(|e| e.to_string())
 }
@@ -153,9 +231,10 @@ pub async fn open_session(
     let executable = request.executable.map(PathBuf::from);
 
     // Spawning blocks briefly (node startup), so keep it off the async runtime.
+    // `open_snapshot` snapshots once, inside the new process: no second
+    // get_state/get_messages/get_session_stats round trip here.
     tauri::async_runtime::spawn_blocking(move || {
-        let id = state.open(Some(&app), project_dir, session_path, executable)?;
-        state.snapshot(&id)
+        state.open_snapshot(Some(&app), project_dir, session_path, executable)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -449,28 +528,24 @@ pub async fn compact(
 
 #[tauri::command]
 pub async fn new_session(
-    app: tauri::AppHandle,
     state: State<'_, Arc<SessionState>>,
     session_id: String,
 ) -> Result<SessionSnapshot, String> {
     let state = Arc::clone(state.inner());
-    tauri::async_runtime::spawn_blocking(move || {
-        state.replace(Some(&app), &session_id, Path::new(""), true)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || state.replace(&session_id, Path::new(""), true))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn switch_session(
-    app: tauri::AppHandle,
     state: State<'_, Arc<SessionState>>,
     session_id: String,
     session_path: String,
 ) -> Result<SessionSnapshot, String> {
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        state.replace(Some(&app), &session_id, Path::new(&session_path), false)
+        state.replace(&session_id, Path::new(&session_path), false)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -575,6 +650,29 @@ pub async fn get_slash_commands(
     .await
 }
 
+/// Move the open session back to an earlier entry without opening a new tab.
+#[tauri::command]
+pub async fn navigate_session(
+    state: State<'_, Arc<SessionState>>,
+    session_id: String,
+    entry_id: String,
+) -> Result<SessionSnapshot, String> {
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || state.navigate(&session_id, &entry_id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Search user and assistant text in every known session file.
+#[tauri::command]
+pub async fn search_sessions(
+    request: crate::search::SearchRequest,
+) -> Result<Vec<crate::search::SearchHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::search::search(&request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// Delete a session file, preferring the recycle bin when a trash CLI exists.
 #[tauri::command]
 pub fn delete_session(
@@ -620,6 +718,7 @@ pub fn save_settings(
     let was_enabled = update_state.get().enabled;
     crate::settings::save(&settings)?;
     update_state.set_enabled(settings.auto_update_pi);
+    crate::pi_updates::emit_status(&app, &update_state);
     if settings.auto_update_pi && !was_enabled {
         tauri::async_runtime::spawn(crate::pi_updates::run(
             app,

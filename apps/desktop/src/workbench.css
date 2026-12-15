@@ -108,6 +108,16 @@ body.resizing-cols * {
   }
 }
 
+/* Declared after the dark primary fills: a disabled primary is an inactive
+   control, not half-faded blue, in every theme. Equal specificity means this
+   has to come last. */
+:root .btn.primary:disabled {
+  background: var(--bg-sunken);
+  border-color: var(--border);
+  color: var(--placeholder);
+  opacity: 1;
+}
+
 .btn.danger {
   background: var(--error);
   border-color: var(--error);
@@ -127,7 +137,7 @@ body.resizing-cols * {
   min-width: 0;
   padding: 0 10px;
   background: var(--bg-raised);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .resizer {
@@ -176,7 +186,12 @@ body.resizing-cols * {
 .sidebar-brand img {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  flex: none;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow: 0 1px 1px rgba(18, 22, 30, 0.04);
 }
 
 .sidebar-brand strong {
@@ -278,7 +293,7 @@ body.resizing-cols * {
 }
 
 .sidebar-search-clear:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   color: var(--text);
 }
 
@@ -317,7 +332,7 @@ body.resizing-cols * {
 }
 
 .sidebar-section-new:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   color: var(--accent);
 }
 
@@ -328,8 +343,7 @@ body.resizing-cols * {
 }
 
 .session-row.active {
-  background: var(--bg-sunken);
-  box-shadow: inset 2px 0 0 var(--brand);
+  background: var(--bg-active);
 }
 
 .session-row.file {
@@ -367,7 +381,7 @@ body.resizing-cols * {
   gap: 4px;
   min-height: 40px;
   background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .tab {
@@ -381,12 +395,12 @@ body.resizing-cols * {
 }
 
 .tab:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .tab.active {
   background: var(--bg);
-  border-color: var(--border);
+  border-color: var(--border-subtle);
   box-shadow: inset 0 -2px var(--brand);
   color: var(--text);
   font-weight: 550;
@@ -445,7 +459,7 @@ body.resizing-cols * {
 .session-close:focus-visible,
 .session-row:focus-within .session-close {
   opacity: 1;
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   color: var(--text);
 }
 
@@ -485,7 +499,7 @@ body.resizing-cols * {
 
 .toolbar-icon-btn:hover,
 .toolbar-right .btn:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   border-color: transparent;
   color: var(--text);
 }
@@ -517,14 +531,152 @@ body.resizing-cols * {
   display: flex;
   flex: 1;
   min-height: 0;
+  /* Own stacking and paint layer: the scrolling viewport never composites
+     over the previous tab's frame in WebView2. */
+  isolation: isolate;
+  background: var(--bg);
 }
 
 .transcript {
   padding: 28px max(24px, calc((100% - 820px) / 2)) 20px;
+  isolation: isolate;
+  background: var(--bg);
+  /* Scroll anchoring fights scrollTop restoration and ResizeObserver growth. */
+  overflow-anchor: none;
+}
+
+/* The turn rail sits in the left gutter; keep bubbles clear of it. */
+.transcript.has-turn-rail {
+  padding-left: max(34px, calc((100% - 820px) / 2));
+}
+
+/* ---------- conversation turn index rail ---------- */
+.turn-rail {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  z-index: 4;
+  display: flex;
+  transform: translateY(-50%);
+}
+
+.turn-rail-track {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* 65% of the viewport keeps long sessions on screen in every theme. */
+  max-height: min(65vh, 420px);
+  padding: 2px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.turn-rail-track::-webkit-scrollbar {
+  display: none;
+}
+
+.turn-dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+
+.turn-dot-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition:
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.turn-dot:hover .turn-dot-mark,
+.turn-dot:focus-visible .turn-dot-mark {
+  background: var(--text);
+  transform: scale(1.25);
+}
+
+.turn-dot.active .turn-dot-mark {
+  background: var(--brand);
+  transform: scale(1.33);
+}
+
+.turn-dot.has-error .turn-dot-mark {
+  background: var(--error);
+}
+
+.turn-dot.has-error:hover .turn-dot-mark,
+.turn-dot.has-error:focus-visible .turn-dot-mark,
+.turn-dot.has-error.active .turn-dot-mark {
+  background: var(--error);
+}
+
+.turn-preview {
+  position: absolute;
+  left: calc(100% + 8px);
+  width: 268px;
+  max-height: calc(100vh - 24px);
+  padding: 10px 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-modal);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.turn-preview-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.turn-preview-reply {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.turn-preview-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--placeholder);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .row {
   margin-bottom: 20px;
+}
+
+/* Jumping to a turn leaves a little air above its bubble. */
+.row[data-turn-id] {
+  scroll-margin-top: 24px;
 }
 
 .bubble {
@@ -534,9 +686,9 @@ body.resizing-cols * {
 }
 
 .bubble.user {
-  background: var(--bg-sunken);
+  background: var(--brand-soft);
   color: var(--text);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   border-radius: 16px 16px 4px 16px;
 }
 
@@ -599,7 +751,7 @@ body.resizing-cols * {
 
 .md-code {
   border-radius: 10px;
-  background: var(--bg-raised);
+  background: var(--bg-sunken);
   border-color: var(--border);
 }
 
@@ -608,8 +760,8 @@ body.resizing-cols * {
   align-items: center;
   justify-content: space-between;
   padding: 2px 6px 2px 2px;
-  background: var(--bg-sunken);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .md-codebar .md-code-lang {
@@ -727,7 +879,7 @@ body.resizing-cols * {
 
 .composer-card {
   container-type: inline-size;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
   background: var(--bg-elevated);
   box-shadow: var(--shadow-card);
@@ -826,7 +978,7 @@ body.resizing-cols * {
 .composer-footer .model-button {
   min-height: 30px;
   min-width: 0;
-  max-width: min(260px, 100%);
+  max-width: min(380px, 100%);
   padding: 4px 9px;
   gap: 6px;
   border: 1px solid transparent;
@@ -836,7 +988,7 @@ body.resizing-cols * {
 }
 
 .composer-footer .model-button:hover:not(:disabled) {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   border-color: var(--border);
 }
 
@@ -856,7 +1008,7 @@ body.resizing-cols * {
 }
 
 .composer-tool-btn:hover:not(:disabled) {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   color: var(--text);
 }
 
@@ -882,7 +1034,7 @@ body.resizing-cols * {
 }
 
 .composer-stop-btn:hover:not(:disabled) {
-  background: rgba(195, 69, 69, 0.1);
+  background: var(--error-soft);
   color: var(--error);
 }
 
@@ -1012,6 +1164,18 @@ body.resizing-cols * {
   font-size: 12px;
 }
 
+.welcome-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.welcome-status .welcome-pill {
+  margin-bottom: 0;
+}
+
 .welcome-pill-dot {
   width: 7px;
   height: 7px;
@@ -1039,7 +1203,7 @@ body.resizing-cols * {
   align-items: stretch;
   gap: 0;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
   background: var(--bg-elevated);
   box-shadow: var(--shadow-card);
@@ -1148,12 +1312,13 @@ body.resizing-cols * {
   width: 320px;
   max-width: min(620px, 44%);
   background: var(--bg-raised);
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-subtle);
 }
 
 .dock-tabs {
   min-height: 40px;
   background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .dock-tab > button:first-child {
@@ -1169,7 +1334,14 @@ body.resizing-cols * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 7px 0 2px;
+  flex: none;
+  width: 30px;
+  padding: 0;
+  border-radius: 0;
+}
+
+.dock-reload:hover {
+  background: var(--bg-hover);
 }
 
 .dock-icon-btn {
@@ -1188,7 +1360,7 @@ body.resizing-cols * {
 }
 
 .dock-icon-btn:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
   color: var(--text);
 }
 
@@ -1322,7 +1494,7 @@ body.resizing-cols * {
   font-size: 11px;
   padding: 4px 16px;
   background: var(--bg-raised);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .status-project {
@@ -1424,7 +1596,7 @@ body.resizing-cols * {
 }
 
 .model-dismiss:hover {
-  background: var(--bg-sunken);
+  background: var(--bg-hover);
 }
 
 .model-search-row {
@@ -1477,7 +1649,7 @@ body.resizing-cols * {
 }
 
 .model-option.selected {
-  background: var(--bg-sunken);
+  background: var(--bg-active);
   border-color: var(--border);
 }
 
@@ -1656,11 +1828,11 @@ body.resizing-cols * {
 }
 
 .swatch-system {
-  background: linear-gradient(135deg, #fdfdfc 50%, #1a1d23 50%);
+  background: linear-gradient(135deg, #ffffff 50%, #1a1d23 50%);
 }
 
 .swatch-light {
-  background: #fdfdfc;
+  background: #ffffff;
 }
 
 .swatch-parchment {
@@ -1770,7 +1942,11 @@ body.resizing-cols * {
   width: 52px;
   height: 52px;
   flex: none;
-  border-radius: 10px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(18, 22, 30, 0.05);
 }
 
 .about-brand h3 {
@@ -1807,7 +1983,7 @@ body.resizing-cols * {
 }
 
 .ring-label {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .extension-widgets {
@@ -1859,6 +2035,10 @@ body.resizing-cols * {
   .toolbar-right .btn {
     padding: 5px 7px;
   }
+  .pi-update-badge {
+    max-width: 156px;
+    font-size: 11.5px;
+  }
   .composer-footer .model-button {
     max-width: 220px;
   }
@@ -1871,6 +2051,9 @@ body.resizing-cols * {
   .toolbar-right {
     margin-left: 0;
   }
+  .pi-update-badge {
+    max-width: 124px;
+  }
   .transcript {
     padding: 20px 16px;
   }
@@ -1880,4 +2063,163 @@ body.resizing-cols * {
   .welcome-recent-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- browser-style tabs ---------- */
+/* A wide tab strip scrolls sideways on the wheel; the active tab is kept in
+   view by App.tsx, so no arrows are needed. */
+.tabs {
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+}
+
+.tab-new {
+  flex: none;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 2px 4px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tab-new:hover:not(:disabled),
+.tab-new:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.tab-new:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tab.opening {
+  color: var(--text-dim);
+  font-style: normal;
+}
+
+.tab-dot.opening {
+  background: var(--brand);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* History rows that are already a tab: mark them, and highlight the one on
+   screen without making every opened row look selected. */
+.session-row.file.open {
+  background: var(--bg-hover);
+}
+
+.session-row.file.active {
+  background: var(--bg-active);
+}
+
+.session-open-flag {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* ---------- opening a session ---------- */
+.transcript.opening {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.opening-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(420px, 82%);
+  padding: 26px;
+  color: var(--text-dim);
+}
+
+.opening-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.opening-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+/* A static skeleton: no per-frame repaint while a tab is being opened. */
+.opening-bar {
+  width: 72%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  opacity: 0.7;
+}
+
+.opening-bar.wide {
+  width: 100%;
+  opacity: 0.85;
+}
+
+.opening-bar.short {
+  width: 46%;
+  opacity: 0.55;
+}
+
+.opening-text {
+  margin: 0;
+  font-size: 13px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
+/* ---------- font presets ---------- */
+.font-setting {
+  align-items: flex-start;
+}
+
+.font-control {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.font-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.font-chip {
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* Money, tokens, percentages, timestamps and counts read as columns. */
+.toolbar-cost,
+.status-tokens,
+.session-meta,
+.tool-meta,
+.pi-update-text,
+.count {
+  font-variant-numeric: tabular-nums;
 }

@@ -7,7 +7,7 @@
 参考 `gustavonline/pi-desktop` 的浅色配色和桌面布局思路，使用白色主区域、
 浅灰侧栏、细边框、留白、灰色用户消息和独立的输入卡片。
 样式参考：上游 `src/styles/tokens.css` 与 `src/styles/theme.css`。
-本项目的样式与图标为自行实现。
+当时界面样式与旧版图标为自行实现；现已调整为 VS Code 2026 Light 浅色配色，并更换为下方由 ChatGPT 绘制的新图标。
 
 工具栏新增明确的「选择模型」按钮，快捷键为 `Ctrl+Shift+M`。
 列表直接读取 Pi 的 `get_available_models`，支持按名称、ID、服务商搜索、
@@ -24,10 +24,13 @@
 
 ## 图标
 
-保留深底蓝色 π 的方向，改成无字体依赖、无阴影的统一轮廓。
-`tools/make-icons.py` 同时生成界面品牌图、平台图片及七档尺寸 ICO。
+图标改由 ChatGPT 绘制：石墨灰 π 字形右腿折成工作台台面，配淡蓝紫笔记本
+与紫蓝圆点。`tools/make-icons.py` 只裁切源图上方的图形（丢弃下方
+`pi Workbench` 字样），把白底重抠为 alpha，再生成界面品牌图（透明底）、
+平台图片（白色圆角方砖）及十档尺寸 ICO；`tools/preview-icons.py` 输出
+浅/深底检视图。
 
-Windows 快捷方式使用独立资源 `icons/pi-workbench-iso-v3.ico`，
+Windows 快捷方式使用独立资源 `icons/pi-workbench-iso-v4.ico`，
 避免继续命中旧 EXE 路径下的模糊图标缓存。
 资源随安装包分发，NSIS 安装钩子会更新现有桌面和开始菜单快捷方式的图标。
 

@@ -31,7 +31,15 @@
         pi 子进程：node pi-launcher.js --mode rpc [--session ...]
 ```
 
-## 当前版本：0.1.3
+## 当前版本：0.1.4
+
+2026-12-15 **0.1.4 会话切换残留修复**：
+
+- 修复切换会话标签后聊天区堆叠多份对话：旧转录区的 DOM 在切换时没有被移除，每切一次就多叠一层，表现为回答重复、文字被拦腰截断、并排出现多个「回到最新」、内容中间横着滚动条、表格看似空白。
+- 转录区挂载时回收同级残留外壳，保证任何时刻只有一个会话在渲染（`Transcript.tsx`）。
+- 持续运行的窗口连续切换 7 次后转录区仍为单实例，各标签文本不再串味。
+
+### 历史记录（0.1.3）
 
 2026-11-22 **0.1.3 输入区与中栏对齐修复**：
 
@@ -120,7 +128,7 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 
 ## M1 界面功能
 
-- **侧栏**：项目分组（按 pi 会话文件扫描）、会话预览、搜索；原生目录选择器与手动路径输入
+- **侧栏**：项目分组（按 pi 会话文件扫描）、会话预览、搜索；原生目录选择器与手动路径输入。左键点击历史会话是**切换**（同项目原地复用进程，跨项目替换当前标签），`Ctrl`/中键或「+ 新会话」才新开标签
 - **多标签**：每个标签一个独立 pi 进程，运行状态点；「⋯」和独立关闭按钮均可键盘操作
 - **转录区**：流式 Markdown（代码块/列表/引用/行内代码）、思考块折叠、工具卡片（bash/read/edit 专用摘要）、Bash 输出折叠、离开底部后显示「回到最新」、压缩横幅、重试/错误提示
 - **工具栏**：模型下拉（按 provider 分组）、思考档位、上下文用量环、累计费用；命令/会话树/面板/设置保留在工具栏，刷新/压缩/重命名/导出等集中在会话菜单
@@ -149,7 +157,8 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 
 ## M4 打包与打磨
 
-- **应用图标**：原创「折纸 π」设计（透明背景，彩虹渐变屋顶横杠 + 紫/青双腿，源稿见 `docs/icon-reference/`），`tools/make-icons.py` 从源稿抠底、居中并重采样出 Tauri 与 Windows Store 需要的全部尺寸，含多尺寸 `.ico` 与 `.icns`
+- **应用图标**：由 **ChatGPT 绘制**的石墨灰「π + 工作台」标志（π 的右腿折成台面，配淡蓝紫笔记本与紫蓝圆点）。`tools/make-icons.py` 从 `docs/icon-reference/chatgpt-logo-source.png` 只裁切上方图形、丢弃下方 `pi Workbench` 字样，再把白底重抠为 alpha：应用内 `pi-mark.png` 保持透明底，桌面 / 快捷方式 / Store 图标则为白色圆角方砖 + 冷灰发丝描边，保证 16px 标题栏与暗色任务栏都清晰；含多尺寸 `.ico` 与 `.icns`，`tools/preview-icons.py` 生成浅/深底检视图
+- **亮色主题对齐 VS Code 2026 Light**：主画布 / 对话区 / 卡片纯白 `#FFFFFF`，侧栏 / Dock / 标签条 / 状态栏冷调近白 `#FAFAFD`，分隔线改为 `#F0F1F2` 发丝线、卡片边框 `#E4E5E6`、输入框 `#D8D8D8`，主色换成 VS Code 蓝 `#0069CC`，文本 `#202020` / `#606060` / 占位符 `#999999`；暗色与羊皮纸主题保持原样
 - **单实例**：`tauri-plugin-single-instance`；第二次启动自动退出并把参数转交给已运行的实例，同时 `show` + `unminimize` + `set_focus` 把窗口带到前台
 - **命令行参数**：
   ```text
@@ -159,9 +168,9 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
   ```
   未知参数被忽略，`--help` / `--version` 不触发打开行为
 - **启动恢复**：`%APPDATA%\pi-workbench\settings.json` 记录 `last_project` 与 `open_sessions`；启动时优先命令行意图，否则重开上次的会话。关闭标签会同步移除记录
-- **pi 版本兼容**：解析 `pi --version`，与测试版本 `1.6.x` 比较；主版本不同或次版本更新时在顶部横幅提示
-- **内置 pi 与自动更新**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT），没有本机 pi 的用户开箱即用。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机官方托管安装（`~/.pi/agent`）→ 工作台托管副本 → 安装包内置副本 → PATH。使用内置副本时默认每 24 小时检查 npm latest，设置中可关闭或手动检查。
-- **更新安全与兼容性**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本或安装包内置副本，保留最近一个旧版本。现有会话不中途换进程，新会话使用新版；显式路径、环境变量和官方/PATH 安装永不自动替换。
+- **Pi 更新提示**：不显示「测试版本未验证」横幅；仅当 npm 官方源确有新版本、正在拉取/安装或已下载待新会话生效时，在顶栏显示可点击的小胶囊徽标。设置页展示当前来源、当前版本与 npm 最新版
+- **内置 pi 与首次安装**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT）。非静默安装时，若检测不到本机 pi（`~/.pi/agent`、npm 全局、工作台托管副本或 PATH），会询问并调用官方 `https://pi.dev/install.ps1` 在独立终端安装；静默安装跳过。运行中没有可用 pi 且有 Node.js 时，会从 npm 官方源拉取并校验正式版。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机官方托管安装（`~/.pi/agent`）→ 工作台托管副本 → 安装包内置副本 → PATH
+- **更新安全**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本或安装包内置副本，保留最近一个旧版本。现有会话不中途换进程，新会话使用新版。官方/PATH/npm 等外部安装只检查并展示 npm latest，绝不由工作台覆写文件；用户明确点击更新时通过可见终端运行 `pi update`。
 - **打包**：`tools\bundle.ps1` 产出 NSIS（当前用户安装，含简体中文）与 MSI
 
 ## 关键设计

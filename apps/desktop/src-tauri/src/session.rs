@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use tauri::{AppHandle, Emitter};
 
 pub struct SessionHandle {
@@ -16,7 +16,7 @@ pub struct SessionHandle {
     pub last_error: Option<String>,
     pub generation: u64,
     operation: Arc<Mutex<()>>,
-    executable: Option<PathBuf>,
+    launch: crate::launch::LaunchExtras,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,9 +82,11 @@ pub struct Registry {
 pub struct SessionState {
     inner: Mutex<Registry>,
     opened: Condvar,
-    // Serialize ownership changes only. Existing sessions' RPC/control calls
-    // never acquire this gate and remain independent.
-    ownership: Mutex<()>,
+    // Serialize ownership changes only. Opening takes it shared: different
+    // session files start in parallel while `opening` still dedupes the same
+    // file. Replacing or branching takes it exclusively. Existing sessions'
+    // RPC/control calls never acquire this gate and remain independent.
+    ownership: RwLock<()>,
 }
 
 pub fn path_key(path: &Path) -> String {
@@ -113,8 +115,22 @@ impl SessionState {
         session_path: Option<PathBuf>,
         executable: Option<PathBuf>,
     ) -> Result<String, String> {
-        let _ownership = self.ownership.lock().unwrap();
+        let _ownership = self.ownership.read().unwrap();
         self.open_owned(app, project_dir, session_path, executable)
+    }
+
+    /// Open a session (or refocus an already open one) and hand back its
+    /// snapshot. The snapshot is taken exactly once, by the process that just
+    /// started: callers must not fetch a second one after this returns.
+    pub fn open_snapshot(
+        self: &Arc<Self>,
+        app: Option<&AppHandle>,
+        project_dir: PathBuf,
+        session_path: Option<PathBuf>,
+        executable: Option<PathBuf>,
+    ) -> Result<SessionSnapshot, String> {
+        let _ownership = self.ownership.read().unwrap();
+        self.open_owned_snapshot(app, project_dir, session_path, executable)
     }
 
     fn open_owned(
@@ -124,6 +140,17 @@ impl SessionState {
         session_path: Option<PathBuf>,
         executable: Option<PathBuf>,
     ) -> Result<String, String> {
+        self.open_owned_snapshot(app, project_dir, session_path, executable)
+            .map(|snapshot| snapshot.info.id)
+    }
+
+    fn open_owned_snapshot(
+        self: &Arc<Self>,
+        app: Option<&AppHandle>,
+        project_dir: PathBuf,
+        session_path: Option<PathBuf>,
+        executable: Option<PathBuf>,
+    ) -> Result<SessionSnapshot, String> {
         let key = session_path.as_deref().map(path_key);
         if let Some(key) = &key {
             let mut registry = self.inner.lock().unwrap();
@@ -134,7 +161,10 @@ impl SessionState {
                         .get(&id)
                         .is_some_and(|h| !h.client.has_exited())
                     {
-                        return Ok(id);
+                        // Same file already open: keep `open` idempotent, and
+                        // hand back one fresh snapshot for the caller to adopt.
+                        drop(registry);
+                        return self.snapshot(&id);
                     }
                     registry.paths.remove(key);
                 }
@@ -158,10 +188,11 @@ impl SessionState {
         project_dir: PathBuf,
         session_path: Option<PathBuf>,
         executable: Option<PathBuf>,
-    ) -> Result<String, String> {
+    ) -> Result<SessionSnapshot, String> {
+        let launch = crate::launch::for_project(&project_dir, executable);
         let mut options = SpawnOptions::new(&project_dir);
         options.session = session_path.clone();
-        options.executable = executable.clone();
+        apply_launch(&mut options, &launch);
         let client = Arc::new(PiClient::spawn(options).map_err(|e| e.to_string())?);
         let events = client.subscribe();
         let info = {
@@ -177,7 +208,7 @@ impl SessionState {
                 last_error: None,
                 generation: 1,
                 operation: Arc::new(Mutex::new(())),
-                executable,
+                launch,
             };
             let info = handle.info();
             registry.sessions.insert(id, handle);
@@ -188,7 +219,7 @@ impl SessionState {
             Self::spawn_pump(app, &info.id, info.generation, events);
         }
         match self.snapshot(&info.id) {
-            Ok(_) => Ok(info.id),
+            Ok(snapshot) => Ok(snapshot),
             Err(error) => {
                 let _ = self.close(&info.id);
                 Err(format!("会话启动失败：{error}"))
@@ -380,14 +411,16 @@ impl SessionState {
         });
     }
 
+    /// Switch the process to another session file (or a new one). The caller
+    /// receives the resulting snapshot directly, so no duplicate event is
+    /// emitted here: one switch means one parse on the frontend.
     pub fn replace(
         self: &Arc<Self>,
-        app: Option<&AppHandle>,
         id: &str,
         path: &Path,
         new: bool,
     ) -> Result<SessionSnapshot, String> {
-        let _ownership = self.ownership.lock().unwrap();
+        let _ownership = self.ownership.write().unwrap();
         if !new {
             let registry = self.inner.lock().unwrap();
             if let Some(owner) = registry.paths.get(&path_key(path)).cloned()
@@ -413,11 +446,7 @@ impl SessionState {
             }
             Ok(())
         })?;
-        let snapshot = self.snapshot(id)?;
-        if let Some(app) = app {
-            let _ = app.emit("pi://session-snapshot", &snapshot);
-        }
-        Ok(snapshot)
+        self.snapshot(id)
     }
 
     pub fn branch(
@@ -426,7 +455,7 @@ impl SessionState {
         id: &str,
         entry: Option<&str>,
     ) -> Result<BranchResult, String> {
-        let _ownership = self.ownership.lock().unwrap();
+        let _ownership = self.ownership.write().unwrap();
         let operation = self.operation(id)?;
         let _guard = operation
             .try_lock()
@@ -446,10 +475,7 @@ impl SessionState {
                 // A timeout can arrive after Pi has already changed sessions.
                 // Replacing the process also cancels any unfinished replacement.
                 self.restart(app, id, &original_path)?;
-                let original = self.snapshot(id)?;
-                if let Some(app) = app {
-                    let _ = app.emit("pi://session-snapshot", &original);
-                }
+                self.snapshot(id)?;
                 return Err(format!("分叉未完成，原会话已恢复：{error}"));
             }
         };
@@ -497,9 +523,6 @@ impl SessionState {
             self.restart(app, id, &original_path)?;
         }
         let original = self.snapshot(id)?;
-        if let Some(app) = app {
-            let _ = app.emit("pi://session-snapshot", &original);
-        }
         saved?;
         let branch_path = branch_path.ok_or_else(|| {
             format!(
@@ -517,16 +540,15 @@ impl SessionState {
             .unwrap()
             .sessions
             .get(id)
-            .and_then(|h| h.executable.clone());
-        let branch_id = self
-            .open_owned(app, project_dir, Some(branch_path.clone()), executable)
+            .and_then(|h| h.launch.executable.clone());
+        let branch = self
+            .open_owned_snapshot(app, project_dir, Some(branch_path.clone()), executable)
             .map_err(|error| {
                 format!(
                     "原会话已保留，新分支位于 {}，打开失败：{error}",
                     branch_path.display()
                 )
             })?;
-        let branch = self.snapshot(&branch_id)?;
         Ok(BranchResult {
             cancelled: false,
             original,
@@ -541,19 +563,19 @@ impl SessionState {
         id: &str,
         path: &Path,
     ) -> Result<(), String> {
-        let (old, project, executable) = {
+        let (old, project, launch) = {
             let registry = self.inner.lock().unwrap();
             let handle = registry.sessions.get(id).ok_or("会话已关闭")?;
             (
                 Arc::clone(&handle.client),
                 handle.project_dir.clone(),
-                handle.executable.clone(),
+                handle.launch.clone(),
             )
         };
         old.close().map_err(|e| e.to_string())?;
         let mut options = SpawnOptions::new(project);
         options.session = Some(path.into());
-        options.executable = executable;
+        apply_launch(&mut options, &launch);
         let client = Arc::new(PiClient::spawn(options).map_err(|e| {
             self.record_error(
                 id,
@@ -593,6 +615,68 @@ impl SessionState {
                 );
             });
         });
+    }
+}
+
+fn apply_launch(options: &mut SpawnOptions, launch: &crate::launch::LaunchExtras) {
+    options.executable = launch.executable.clone();
+    options.extra_args = launch.extra_args.clone();
+    options.env = launch.env.clone();
+}
+
+/// Entry ids are interpolated into a slash command, so they stay a single token.
+pub(crate) fn valid_entry_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 200
+        && id.chars().all(|c| {
+            c.is_ascii()
+                && !c.is_control()
+                && !c.is_whitespace()
+                && c != '"'
+                && c != '\''
+                && c != '\\'
+        })
+}
+
+impl SessionState {
+    /// Move the leaf of the open session. The original process keeps the tab.
+    pub fn navigate(self: &Arc<Self>, id: &str, entry_id: &str) -> Result<SessionSnapshot, String> {
+        if !valid_entry_id(entry_id) {
+            return Err("这条记录不能作为回退目标".into());
+        }
+        self.with_mutation(id, |client| {
+            let state = client.get_state()?;
+            if state.get("isStreaming").and_then(Value::as_bool) == Some(true)
+                || state.get("isCompacting").and_then(Value::as_bool) == Some(true)
+            {
+                return Err(pi_rpc::Error::Protocol("请等当前回复结束再回退".into()));
+            }
+            let commands = client.get_commands()?;
+            let ready = commands["commands"].as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|command| command["name"].as_str() == Some("pi-workbench-navigate"))
+            });
+            if !ready {
+                return Err(pi_rpc::Error::Protocol(
+                    "这个会话是在回退功能加入之前打开的。关掉标签重新打开后即可在原会话里回退。"
+                        .into(),
+                ));
+            }
+            let response = client.request_with_timeout(
+                serde_json::json!({
+                    "type": "prompt",
+                    "message": format!("/pi-workbench-navigate {entry_id}"),
+                }),
+                std::time::Duration::from_secs(60),
+            )?;
+            if response["disposition"].as_str() != Some("handled") {
+                return Err(pi_rpc::Error::Protocol(
+                    "pi 没有在当前会话里完成回退".into(),
+                ));
+            }
+            Ok(())
+        })?;
+        self.snapshot(id)
     }
 }
 

@@ -1,12 +1,15 @@
 Pi Workbench is a personal, unofficial desktop client for Pi.
 It is not affiliated with, sponsored by, or endorsed by Pi or Earendil.
 
-The application icon is original artwork created for this project:
-the pi glyph as folded ribbons — a rainbow-gradient roof band over a
-violet left leg and a blue-to-mint right leg, on a transparent
-background. Its palette is a nod to Pi's public branding, but the
-composition does not reproduce any official mark or logo. The design
-source lives in docs/icon-reference/ and tools/make-icons.py.
+The application icon was drawn by ChatGPT for this project: a graphite
+pi glyph whose right leg folds into a workbench, with a periwinkle
+notebook lid and a violet-blue dot. The delivered artwork also carried
+a "pi Workbench" wordmark, which tools/make-icons.py crops away; only
+the mark is used. In-app it sits on transparency over a small white
+badge, while shortcuts, the task bar and the Windows Store get the mark
+on a white squircle. The palette is a nod to Pi's public branding, but
+the composition does not reproduce any official mark or logo. The
+design source lives in docs/icon-reference/ and tools/make-icons.py.
 
 "Pi" and its official marks belong to their respective rights
 holders. This project claims no ownership of, or official status

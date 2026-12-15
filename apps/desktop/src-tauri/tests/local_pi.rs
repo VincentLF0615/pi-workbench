@@ -33,7 +33,7 @@ fn installed_pi_restores_clones_and_forks_without_model_requests() {
     .unwrap();
     let state = Arc::new(SessionState::default());
     let id = state.open_no_app(project, None, Some(executable)).unwrap();
-    let original = state.replace(None, &id, &source, false).unwrap();
+    let original = state.replace(&id, &source, false).unwrap();
     assert_eq!(original.messages.len(), 2);
     let clone = state.branch(None, &id, None).unwrap();
     assert_eq!(clone.original.info.session_path, original.info.session_path);

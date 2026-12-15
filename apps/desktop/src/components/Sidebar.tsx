@@ -3,7 +3,7 @@ import { open as openDirectory } from "@tauri-apps/plugin-dialog";
 
 import { api } from "../lib/api";
 import type { ProjectGroupInfo, SessionFileInfo } from "../lib/types";
-import type { SessionRuntime } from "../lib/store";
+import { sessionPathKey, tabTitle, type SessionRuntime } from "../lib/store";
 import piMark from "../assets/pi-mark.png";
 import { IconFolder, IconPathInput, IconPlus, IconSearch } from "./Icons";
 
@@ -31,7 +31,7 @@ export function Sidebar({
   sessions: SessionRuntime[];
   activeId: string | null;
   onSelect: (id: string) => void;
-  onOpen: (projectDir: string, sessionPath?: string) => void;
+  onOpen: (projectDir: string, sessionPath: string, preview?: string) => void;
   onClose: (id: string) => void;
   newSessionProjectDir: string | null;
   onNewSession: (projectDir: string) => void;
@@ -64,7 +64,7 @@ export function Sidebar({
       if (typeof selected === "string" && selected.trim()) {
         setAdding(false);
         setNewPath("");
-        onOpen(selected);
+        onNewSession(selected);
       }
     } catch (cause) {
       setPickError(`目录选择器不可用：${String(cause)}。请手动输入路径。`);
@@ -74,6 +74,14 @@ export function Sidebar({
       setPicking(false);
     }
   };
+
+  // Tabs already showing a history file, keyed the way Windows compares paths.
+  const openByPath = new Map(
+    sessions.map((runtime) => [
+      sessionPathKey(runtime.info.sessionPath),
+      runtime,
+    ]),
+  );
 
   const filtered = projects
     .map((group) => ({
@@ -153,7 +161,7 @@ export function Sidebar({
             onChange={(event) => setNewPath(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && newPath.trim()) {
-                onOpen(newPath.trim());
+                onNewSession(newPath.trim());
                 setAdding(false);
                 setNewPath("");
               } else if (event.key === "Escape") {
@@ -167,7 +175,7 @@ export function Sidebar({
             className="btn secondary"
             onClick={() => {
               if (newPath.trim()) {
-                onOpen(newPath.trim());
+                onNewSession(newPath.trim());
                 setAdding(false);
                 setNewPath("");
               }
@@ -210,7 +218,7 @@ export function Sidebar({
                   type="button"
                   className="session-select"
                   onClick={() => onSelect(runtime.info.id)}
-                  title={runtime.info.projectDir}
+                  title={tabTitle(runtime)}
                   aria-current={
                     runtime.info.id === activeId ? "page" : undefined
                   }
@@ -218,7 +226,7 @@ export function Sidebar({
                   <span
                     className={`session-dot ${runtime.busy ? "busy" : ""}`}
                   />
-                  <span className="session-label">{runtime.info.label}</span>
+                  <span className="session-label">{tabTitle(runtime)}</span>
                   {runtime.info.closed && (
                     <span className="session-flag">已断开</span>
                   )}
@@ -228,7 +236,7 @@ export function Sidebar({
                   className="session-close"
                   onClick={() => onClose(runtime.info.id)}
                   title="关闭会话"
-                  aria-label={`关闭会话：${runtime.info.label}`}
+                  aria-label={`关闭会话：${tabTitle(runtime)}`}
                 >
                   ×
                 </button>
@@ -260,13 +268,20 @@ export function Sidebar({
               onQuickNew={() => onNewSession(group.cwd)}
             >
               {isOpen &&
-                group.sessions.map((session) => (
-                  <SessionRow
-                    key={session.path}
-                    session={session}
-                    onOpen={() => onOpen(group.cwd, session.path)}
-                  />
-                ))}
+                group.sessions.map((session) => {
+                  const opened = openByPath.get(sessionPathKey(session.path));
+                  return (
+                    <SessionRow
+                      key={session.path}
+                      session={session}
+                      opened={Boolean(opened)}
+                      active={opened?.info.id === activeId}
+                      onOpen={() =>
+                        onOpen(group.cwd, session.path, session.preview)
+                      }
+                    />
+                  );
+                })}
             </Section>
           );
         })}
@@ -341,9 +356,15 @@ function Section({
 
 function SessionRow({
   session,
+  opened,
+  active,
   onOpen,
 }: {
   session: SessionFileInfo;
+  /** A tab already shows this file; clicking only focuses it. */
+  opened: boolean;
+  /** That tab is the one on screen. */
+  active: boolean;
   onOpen: () => void;
 }) {
   const date = new Date(session.modifiedAt);
@@ -351,14 +372,25 @@ function SessionRow({
   return (
     <button
       type="button"
-      className="session-row file"
+      className={`session-row file${opened ? " open" : ""}${active ? " active" : ""}`}
       onClick={onOpen}
-      title={session.path}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
+      title={`${session.path}\n点击在新标签打开 · 已打开则直接切换`}
     >
       <span className="session-label truncate">
         {session.preview || "（空会话）"}
       </span>
       <span className="session-meta">
+        {opened && (
+          <span className="session-open-flag" title="已在标签栏打开">
+            已打开
+          </span>
+        )}
         {session.messageCount > 0 && <span>{session.messageCount} 条</span>}
         {when && <span>{when}</span>}
       </span>

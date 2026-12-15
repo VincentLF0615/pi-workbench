@@ -1,10 +1,13 @@
 //! Tauri entry point: registers state, commands, and shutdown handling.
 
+pub mod bridge;
 pub mod commands;
 pub mod files;
 pub mod git;
+pub mod launch;
 mod model_options;
 pub mod pi_updates;
+pub mod search;
 pub mod session;
 pub mod sessions;
 pub mod settings;
@@ -59,6 +62,8 @@ pub fn run() {
             commands::discover_pi,
             commands::get_pi_update_status,
             commands::check_pi_updates,
+            commands::apply_pi_update,
+            commands::install_pi,
             commands::list_projects,
             commands::default_project_dir,
             commands::list_sessions_for,
@@ -86,6 +91,8 @@ pub fn run() {
             commands::export_html,
             commands::fork_session,
             commands::clone_session,
+            commands::navigate_session,
+            commands::search_sessions,
             commands::get_entries,
             commands::get_fork_messages,
             commands::get_slash_commands,

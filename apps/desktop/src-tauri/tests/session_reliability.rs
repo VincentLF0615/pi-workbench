@@ -14,6 +14,35 @@ fn open(state: &Arc<SessionState>, dir: &std::path::Path, path: Option<PathBuf>)
 }
 
 #[test]
+fn opening_a_session_takes_exactly_one_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(SessionState::default());
+    let path = dir.path().join("session.jsonl");
+    let first = open(&state, dir.path(), Some(path.clone()));
+    let log = state
+        .with(&first, |client| {
+            client.request(json!({"type": "get_snapshot_log"}))
+        })
+        .unwrap();
+    assert_eq!(
+        log["snapshotLog"],
+        json!(["get_state", "get_messages", "get_session_stats"]),
+        "opening a session must snapshot once, not twice"
+    );
+
+    // Re-opening the same file reuses the process and snapshots once more.
+    let again = open(&state, dir.path(), Some(path));
+    assert_eq!(again, first);
+    let log = state
+        .with(&again, |client| {
+            client.request(json!({"type": "get_snapshot_log"}))
+        })
+        .unwrap();
+    assert_eq!(log["snapshotLog"].as_array().map(Vec::len), Some(6));
+    state.shutdown();
+}
+
+#[test]
 fn slow_mutation_does_not_block_other_sessions_or_abort() {
     let dir = tempfile::tempdir().unwrap();
     let state = Arc::new(SessionState::default());
@@ -46,6 +75,23 @@ fn slow_mutation_does_not_block_other_sessions_or_abort() {
         .unwrap()
         .unwrap();
     worker.join().unwrap();
+    state.shutdown();
+}
+
+#[test]
+fn navigate_keeps_the_same_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(SessionState::default());
+    let id = open(&state, dir.path(), None);
+    let snapshot = state.navigate(&id, "entry-1").unwrap();
+    assert_eq!(snapshot.info.id, id);
+    let log = state
+        .with(&id, |client| {
+            client.request(json!({"type": "get_control_log"}))
+        })
+        .unwrap();
+    assert_eq!(log["controlLog"][0], "/pi-workbench-navigate entry-1");
+    assert!(state.navigate(&id, "bad id").is_err());
     state.shutdown();
 }
 
@@ -207,6 +253,60 @@ fn concurrent_duplicate_open_has_one_process_and_close_is_idempotent() {
     assert_eq!(state.info().len(), 1);
     state.close(&ids[0]).unwrap();
     state.close(&ids[0]).unwrap();
+}
+
+#[test]
+fn concurrent_opens_of_different_sessions_do_not_serialize() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(SessionState::default());
+    // Each launcher announces itself, then waits for the other one to start.
+    // Opening different files in parallel resolves both immediately; a single
+    // global ownership lock would make the first wait out its deadline.
+    let js = |value: String| serde_json::to_string(&value).unwrap();
+    let launcher = dir.path().join("barrier.cjs");
+    std::fs::write(
+        &launcher,
+        format!(
+            "const fs=require('node:fs');\n\
+             const path=require('node:path');\n\
+             const dir={dir};\n\
+             const args=process.argv.slice(2);\n\
+             const at=args.indexOf('--session');\n\
+             const name=path.basename(at>=0?args[at+1]:'session');\n\
+             const other=name.startsWith('a')?'b.jsonl':'a.jsonl';\n\
+             fs.writeFileSync(path.join(dir,name+'.started'),'');\n\
+             const until=Date.now()+2500;\n\
+             const pause=(ms)=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);\n\
+             while(Date.now()<until&&!fs.existsSync(path.join(dir,other+'.started')))pause(25);\n\
+             require({mock});\n",
+            dir = js(dir.path().to_string_lossy().into_owned()),
+            mock = js(mock().to_string_lossy().into_owned()),
+        ),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let ids = std::thread::scope(|scope| {
+        [dir.path().join("a.jsonl"), dir.path().join("b.jsonl")]
+            .into_iter()
+            .map(|path| {
+                let state = Arc::clone(&state);
+                let launcher = launcher.clone();
+                let project = dir.path().to_path_buf();
+                scope.spawn(move || state.open_no_app(project, Some(path), Some(launcher)))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|worker| worker.join().unwrap().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let elapsed = started.elapsed();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1], "different files must get their own process");
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "opening different sessions queued behind one another: {elapsed:?}"
+    );
+    state.shutdown();
 }
 
 #[test]

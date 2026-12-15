@@ -48,32 +48,61 @@ export function Dock({
   const [logs, setLogs] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Files and changes depend only on the project, so switching tabs inside one
+  // project never rescans the tree or re-runs `git status`.
+  const loadFiles = useCallback(async () => {
+    if (!projectDir) return;
+    setError(null);
+    try {
+      setFiles(await api.listFiles(projectDir, null, 1));
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }, [projectDir]);
+
+  const loadChanges = useCallback(async () => {
+    if (!projectDir) return;
+    setError(null);
+    try {
+      setGit(await api.gitStatus(projectDir));
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }, [projectDir]);
+
+  // Logs belong to the active session and refresh when it changes.
+  const loadLogs = useCallback(async () => {
+    if (!sessionId) return;
+    setError(null);
+    try {
+      const result = await api.sessionLogs(sessionId);
+      setLogs(result.lines ?? []);
+    } catch (cause) {
+      setError(String(cause));
+    }
+  }, [sessionId]);
+
   const load = useCallback(
     async (which: DockTab) => {
-      if (!projectDir && which !== "logs") return;
-      setError(null);
-      try {
-        if (which === "changes") {
-          const status = await api.gitStatus(projectDir!);
-          setGit(status);
-        } else if (which === "files") {
-          const nodes = await api.listFiles(projectDir!, null, 1);
-          setFiles(nodes);
-        } else if (which === "logs" && sessionId) {
-          const result = await api.sessionLogs(sessionId);
-          setLogs(result.lines ?? []);
-        }
-      } catch (cause) {
-        setError(String(cause));
-      }
+      if (which === "files") await loadFiles();
+      else if (which === "changes") await loadChanges();
+      else if (which === "logs") await loadLogs();
     },
-    [projectDir, sessionId],
+    [loadFiles, loadChanges, loadLogs],
   );
 
-  // Load whenever the tab or project changes.
+  // Load the panel the user is looking at; switching back reuses the cache.
   useEffect(() => {
-    void load(tab);
-  }, [load, tab]);
+    if (tab === "files") void loadFiles();
+  }, [tab, loadFiles]);
+
+  useEffect(() => {
+    if (tab === "changes") void loadChanges();
+  }, [tab, loadChanges]);
+
+  useEffect(() => {
+    if (tab === "logs") void loadLogs();
+  }, [tab, loadLogs]);
 
   // Refresh git badge passively after turns settle so the count stays accurate.
   useEffect(() => {
@@ -97,14 +126,24 @@ export function Dock({
     return { changed };
   }, [git]);
 
+  // One reload control for the active panel, pinned to the tab strip's end:
+  // a per-tab button used to make the tabs jump in width as the active tab
+  // changed, and the always-on logs button read as a second refresh icon.
+  const reloadLabel =
+    tab === "files"
+      ? "刷新文件"
+      : tab === "changes"
+        ? "刷新改动"
+        : tab === "logs"
+          ? "刷新日志"
+          : null;
+
   return (
     <aside className="dock" style={width ? { width } : undefined}>
       <div className="dock-tabs">
         <DockButton
           active={tab === "files"}
           onClick={() => onTab("files")}
-          onClickReload={tab === "files" ? () => void load("files") : undefined}
-          reloadLabel="刷新文件"
           title="项目文件"
         >
           文件
@@ -112,10 +151,6 @@ export function Dock({
         <DockButton
           active={tab === "changes"}
           onClick={() => onTab("changes")}
-          onClickReload={
-            tab === "changes" ? () => void load("changes") : undefined
-          }
-          reloadLabel="刷新改动"
           title="Git 改动"
           badge={counts.changed || undefined}
         >
@@ -131,12 +166,21 @@ export function Dock({
         <DockButton
           active={tab === "logs"}
           onClick={() => onTab("logs")}
-          onClickReload={() => void load("logs")}
-          reloadLabel="刷新日志"
           title="pi 日志"
         >
           日志
         </DockButton>
+        {reloadLabel && (
+          <button
+            type="button"
+            className="dock-reload"
+            onClick={() => void load(tab)}
+            title={reloadLabel}
+            aria-label={reloadLabel}
+          >
+            <IconRefresh size={13} />
+          </button>
+        )}
       </div>
 
       {error && <div className="dock-error">{error}</div>}
@@ -184,16 +228,12 @@ export function ExtensionWidgets({
 function DockButton({
   active,
   onClick,
-  onClickReload,
-  reloadLabel = "刷新当前面板",
   badge,
   title,
   children,
 }: {
   active: boolean;
   onClick: () => void;
-  onClickReload?: () => void;
-  reloadLabel?: string;
   badge?: number;
   title: string;
   children: React.ReactNode;
@@ -211,17 +251,6 @@ function DockButton({
           <span className="dock-badge">{badge}</span>
         )}
       </button>
-      {onClickReload && (
-        <button
-          type="button"
-          className="dock-reload"
-          onClick={onClickReload}
-          title={reloadLabel}
-          aria-label={reloadLabel}
-        >
-          <IconRefresh size={12} />
-        </button>
-      )}
     </div>
   );
 }
@@ -281,8 +310,8 @@ export function FileTree({
               onDoubleClick={() => !node.is_dir && onOpen(node.path)}
               title={node.path}
             >
-              <span className="file-caret">
-                {node.is_dir ? (isOpen ? "▾" : "▸") : "·"}
+              <span className="file-caret" aria-hidden="true">
+                {node.is_dir ? (isOpen ? "▾" : "▸") : ""}
               </span>
               <span className="file-name">{node.name}</span>
             </div>
