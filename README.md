@@ -157,7 +157,7 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 
 ## M4 打包与打磨
 
-- **应用图标**：由 **ChatGPT 绘制**的石墨灰「π + 工作台」标志（π 的右腿折成台面，配淡蓝紫笔记本与紫蓝圆点）。`tools/make-icons.py` 从 `docs/icon-reference/chatgpt-logo-source.png` 只裁切上方图形、丢弃下方 `pi Workbench` 字样，再把白底重抠为 alpha：应用内 `pi-mark.png` 保持透明底，桌面 / 快捷方式 / Store 图标则为白色圆角方砖 + 冷灰发丝描边，保证 16px 标题栏与暗色任务栏都清晰；含多尺寸 `.ico` 与 `.icns`，`tools/preview-icons.py` 生成浅/深底检视图
+- **应用图标**：由 **ChatGPT 绘制**的石墨灰「π + 工作台」标志（π 的右腿折成台面，配淡蓝紫笔记本与紫蓝圆点）。`tools/make-icons.py` 从 `docs/icon-reference/pi-workbench-logo-source.png` 只裁切上方图形、丢弃下方 `pi Workbench` 字样，再把白底重抠为 alpha：应用内 `pi-mark.png` 保持透明底，桌面 / 快捷方式 / Store 图标则为白色圆角方砖 + 冷灰发丝描边，保证 16px 标题栏与暗色任务栏都清晰；含多尺寸 `.ico` 与 `.icns`，`tools/preview-icons.py` 生成浅/深底检视图
 - **亮色主题对齐 VS Code 2026 Light**：主画布 / 对话区 / 卡片纯白 `#FFFFFF`，侧栏 / Dock / 标签条 / 状态栏冷调近白 `#FAFAFD`，分隔线改为 `#F0F1F2` 发丝线、卡片边框 `#E4E5E6`、输入框 `#D8D8D8`，主色换成 VS Code 蓝 `#0069CC`，文本 `#202020` / `#606060` / 占位符 `#999999`；暗色与羊皮纸主题保持原样
 - **单实例**：`tauri-plugin-single-instance`；第二次启动自动退出并把参数转交给已运行的实例，同时 `show` + `unminimize` + `set_focus` 把窗口带到前台
 - **命令行参数**：

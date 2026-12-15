@@ -5,7 +5,7 @@ Run: python tools/make-icons.py (requires Pillow).
 The artwork was drawn by ChatGPT (see docs/pi-branding.md): a graphite pi
 glyph whose right leg folds into a workbench, a periwinkle notebook lid and
 a violet-blue dot on a white field. The delivered master
-(docs/icon-reference/chatgpt-logo-source.png) also carries a "pi Workbench"
+(docs/icon-reference/pi-workbench-logo-source.png) also carries a "pi Workbench"
 wordmark; GLYPH_BOX crops that line away and only the mark survives. The
 remaining flat artwork is re-matted to transparency by projecting every
 pixel onto the line between white and its nearest ink colour, which removes
@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "apps/desktop/src-tauri/icons"
 ASSETS = ROOT / "apps/desktop/src/assets"
-SOURCE = ROOT / "docs" / "icon-reference" / "chatgpt-logo-source.png"
+SOURCE = ROOT / "docs" / "icon-reference" / "pi-workbench-logo-source.png"
 
 # Versioned shortcut icon: Explorer caches icons per path, so a new name is
 # what actually refreshes an installed shortcut.

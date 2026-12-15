@@ -9,7 +9,7 @@ Pi Workbench 是个人使用的非官方 Pi 桌面客户端，与 Pi 或 Earendi
 右腿折成工作台台面，斜置的淡蓝紫笔记本电脑与右上角紫蓝圆点构成
 「人 + 设备」的意象，整体读作「π + workbench」。
 
-- 设计源图：`docs/icon-reference/chatgpt-logo-source.png`（白底，下半部分带
+- 设计源图：`docs/icon-reference/pi-workbench-logo-source.png`（白底，下半部分带
   `pi Workbench` 字样，**不进入任何产物**）
 - 生成脚本：`tools/make-icons.py`——只裁切源图上方的图形标志
   （`y=366..753`），把文字行整段丢弃，再按最近墨色投影把白底重抠为 alpha，
