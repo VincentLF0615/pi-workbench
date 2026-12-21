@@ -750,10 +750,18 @@ button.context-ring:hover {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.dock-tab {
+  min-width: 0;
+}
+
 .dock-tab > button:first-child {
+  position: relative;
   height: 30px;
+  gap: 0;
   padding: 0 6px;
   border-radius: 8px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .dock-tab > button:first-child:hover {
@@ -772,9 +780,22 @@ button.context-ring:hover {
   border-radius: 8px;
 }
 
+/* The count sits in the corner so it never squeezes or wraps the tab label. */
 .dock-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
   background: var(--brand);
   color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg-raised);
+  pointer-events: none;
 }
 
 .file-row,
