@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSessions, projectDirFor, tabTitle } from "./lib/store";
 import { Sidebar, projectLabel } from "./components/Sidebar";
-import { Transcript, formatTokens } from "./components/Transcript";
-import { Composer, ContextRing, ExtensionDialogs } from "./components/Composer";
-import { ModelPicker } from "./components/ModelPicker";
+import { formatTokens } from "./components/Transcript";
+import { ContextRing } from "./components/Composer";
+import { ContextStats } from "./components/ContextStats";
+import { SessionColumn } from "./components/SessionColumn";
 import { Dock, type DockTab } from "./components/Dock";
 import {
   IconCommand,
@@ -28,6 +29,11 @@ import {
   SettingsDialog,
 } from "./components/Panels";
 import { api, onOpenRequest } from "./lib/api";
+import {
+  appendMention,
+  formatMentionInsert,
+  relativeToProject,
+} from "./lib/fileMention";
 import { revealInPreview } from "./components/Markdown";
 import type { PiUpdateStatus, SearchHit } from "./lib/types";
 
@@ -101,6 +107,8 @@ export default function App() {
     { entryId: string; text: string }[] | null
   >(null);
   const [treeOpen, setTreeOpen] = useState(false);
+  const [splitId, setSplitId] = useState<string | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockTab, setDockTab] = useState<DockTab>("files");
@@ -116,6 +124,7 @@ export default function App() {
     requestId: number;
   } | null>(null);
   const previewSequence = useRef(0);
+  const previewProjectRef = useRef<string | null>(null);
   const [welcomeText, setWelcomeText] = useState("");
   const [startingHome, setStartingHome] = useState(false);
   const [welcomeError, setWelcomeError] = useState<string | null>(null);
@@ -223,6 +232,17 @@ export default function App() {
     return () => window.removeEventListener("pi-workbench:reveal", onReveal);
   }, []);
 
+  // Preview is global, so a tab in another project would otherwise keep the
+  // previous file (and its unsaved edit) on screen.
+  useEffect(() => {
+    const dir = active?.info.projectDir ?? null;
+    const previous = previewProjectRef.current;
+    previewProjectRef.current = dir;
+    if (previous === dir || !previewRequest) return;
+    if (dir && pathBelongsToProject(previewRequest.path, dir)) return;
+    setPreviewRequest(null);
+  }, [active?.info.projectDir, previewRequest]);
+
   const openPalette = useCallback(() => {
     if (!activeId) return;
     setPaletteError(null);
@@ -255,7 +275,7 @@ export default function App() {
 
   /** A new session tab in the current (or default) project. */
   const newSessionTab = useCallback(async () => {
-    if (newTabPending) return;
+    if (newTabPending) return null;
     setNewTabPending(true);
     try {
       const projectDir =
@@ -263,9 +283,10 @@ export default function App() {
         store.sessions[store.sessions.length - 1]?.info.projectDir ??
         store.settings?.lastProject ??
         (await api.defaultProjectDir());
-      await store.openProject(projectDir);
+      return await store.openProject(projectDir);
     } catch (cause) {
       console.error("Unable to create a new session tab", cause);
+      return null;
     } finally {
       setNewTabPending(false);
     }
@@ -349,6 +370,11 @@ export default function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
         setDockOpen((open) => !open);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === "`") {
+        event.preventDefault();
+        setDockOpen(true);
+        setDockTab("terminal");
       }
       if ((event.ctrlKey || event.metaKey) && event.key === "\\") {
         event.preventDefault();
@@ -470,20 +496,48 @@ export default function App() {
     }
   }, [activeId]);
 
-  // Stable handlers keep every memoized transcript row from re-rendering.
-  const handleNavigate = useCallback(
-    (entryId: string, editorText: string | null) => {
-      void store.navigate(entryId, editorText);
-    },
-    [store.navigate],
-  );
-
   const handleFork = useCallback(
     (entryId: string) => {
       void store.fork(entryId);
     },
     [store.fork],
   );
+
+  const splitRuntime =
+    splitId && splitId !== activeId
+      ? (sessions.find((runtime) => runtime.info.id === splitId) ?? null)
+      : null;
+
+  useEffect(() => {
+    if (!splitId) return;
+    if (!sessions.some((runtime) => runtime.info.id === splitId)) {
+      setSplitId(null);
+    }
+  }, [sessions, splitId]);
+
+  const toggleSplit = async () => {
+    if (splitId) {
+      setSplitId(null);
+      return;
+    }
+    if (!activeId) return;
+    const other = sessions.find((runtime) => runtime.info.id !== activeId);
+    if (other) {
+      setSplitId(other.info.id);
+      return;
+    }
+    const previous = activeId;
+    const created = await newSessionTab();
+    if (created && previous && created !== previous) setSplitId(previous);
+  };
+
+  const focusPane = (id: string) => {
+    if (id === activeId) return;
+    if (splitId === id) {
+      setSplitId(activeId);
+    }
+    store.setActiveId(id);
+  };
 
   const openSessionMenu = (sessionId: string, x: number, y: number) => {
     store.setActiveId(sessionId);
@@ -513,6 +567,10 @@ export default function App() {
         },
         { label: "从这里分叉…", onSelect: () => void openFork() },
         { label: "克隆为新会话", onSelect: () => void store.clone() },
+        {
+          label: splitId ? "取消分屏" : "在右侧分屏",
+          onSelect: () => void toggleSplit(),
+        },
         { kind: "separator" },
         {
           label: "压缩上下文",
@@ -700,7 +758,19 @@ export default function App() {
                   percent={active.stats?.percent}
                   tokens={active.stats?.tokens}
                   contextWindow={active.stats?.contextWindow}
+                  onClick={() => {
+                    setStatsOpen((open) => {
+                      if (!open) void store.refreshState();
+                      return !open;
+                    });
+                  }}
                 />
+                {statsOpen && active.sessionStats && (
+                  <ContextStats
+                    stats={active.sessionStats}
+                    onClose={() => setStatsOpen(false)}
+                  />
+                )}
                 {active.stats?.cost != null && (
                   <span className="toolbar-cost" title="本次会话累计费用">
                     ${active.stats.cost.toFixed(4)}
@@ -733,6 +803,15 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  className={`btn ghost btn-icon-text ${splitRuntime ? "active" : ""}`}
+                  onClick={() => void toggleSplit()}
+                  aria-pressed={Boolean(splitRuntime)}
+                  title={splitRuntime ? "取消分屏" : "双会话分屏"}
+                >
+                  分屏
+                </button>
+                <button
+                  type="button"
                   className={`btn ghost btn-icon-text ${dockOpen ? "active" : ""}`}
                   onClick={() => setDockOpen(!dockOpen)}
                   aria-pressed={dockOpen}
@@ -762,60 +841,64 @@ export default function App() {
             </header>
 
             <div className="body">
-              <div className="body-main">
-                <Transcript
-                  key={active.info.id}
-                  sessionId={active.info.id}
-                  items={active.transcript}
-                  busy={active.busy}
-                  opening={active.opening}
-                  expandTools={store.settings?.expandTools ?? false}
-                  focusEntryId={focusEntry}
-                  onNavigate={handleNavigate}
-                  onFork={handleFork}
-                />
-                {treeOpen && (
-                  <SessionTreePanel
-                    tree={active.tree}
-                    onFork={handleFork}
-                    onClose={() => setTreeOpen(false)}
-                  />
-                )}
-                <ExtensionDialogs
-                  requests={active.uiRequests}
-                  onAnswer={(requestId, reply) =>
-                    store.answerUi(requestId, reply)
-                  }
-                />
-                <Composer
-                  key={active.info.id}
-                  sessionId={active.info.id}
-                  busy={active.busy}
-                  disabled={active.info.closed || !active.state}
-                  model={active.state?.model}
-                  draft={active.draft}
-                  queues={active.queues}
-                  pendingMessageCount={active.state?.pendingMessageCount}
-                  stopping={active.stopping}
-                  onOpenCommands={openPalette}
-                  onDraftChange={(draft) =>
-                    store.setDraft(active.info.id, draft)
-                  }
-                  onSend={store.send}
-                  onSteer={store.steer}
-                  onFollowUp={store.followUp}
-                  onAbort={() => void store.abort()}
-                  footer={
-                    <ModelPicker
-                      sessionId={active.info.id}
-                      busy={active.busy}
-                      disabled={active.info.closed || !active.state}
-                      model={active.state?.model}
-                      thinkingLevel={active.state?.thinkingLevel}
-                      onApply={store.configureModel}
+              <div className={`session-split ${splitRuntime ? "open" : ""}`}>
+                {(splitRuntime ? [active, splitRuntime] : [active]).map(
+                  (runtime) => (
+                    <SessionColumn
+                      key={runtime.info.id}
+                      runtime={runtime}
+                      focused={runtime.info.id === active.info.id}
+                      expandTools={store.settings?.expandTools ?? false}
+                      treeOpen={treeOpen}
+                      focusEntryId={focusEntry}
+                      onFocus={() => focusPane(runtime.info.id)}
+                      onNavigate={(entryId, editorText) => {
+                        focusPane(runtime.info.id);
+                        void store.navigateTo(
+                          runtime.info.id,
+                          entryId,
+                          editorText,
+                        );
+                      }}
+                      onFork={(entryId) => {
+                        focusPane(runtime.info.id);
+                        void store.forkTo(runtime.info.id, entryId);
+                      }}
+                      onOpenCommands={openPalette}
+                      onDraftChange={(draft) =>
+                        store.setDraft(runtime.info.id, draft)
+                      }
+                      onSend={(text, images) =>
+                        store.sendTo(runtime.info.id, text, images)
+                      }
+                      onSteer={(text, images) =>
+                        store.steerTo(runtime.info.id, text, images)
+                      }
+                      onFollowUp={(text, images) =>
+                        store.followUpTo(runtime.info.id, text, images)
+                      }
+                      onAbort={() => void store.abortTo(runtime.info.id)}
+                      onAnswer={(requestId, reply) =>
+                        store.answerUiTo(runtime.info.id, requestId, reply)
+                      }
+                      onConfigureModel={(provider, modelId, thinkingLevel) =>
+                        store.configureModelTo(
+                          runtime.info.id,
+                          provider,
+                          modelId,
+                          thinkingLevel,
+                        )
+                      }
+                      treePanel={
+                        <SessionTreePanel
+                          tree={runtime.tree}
+                          onFork={handleFork}
+                          onClose={() => setTreeOpen(false)}
+                        />
+                      }
                     />
-                  }
-                />
+                  ),
+                )}
               </div>
               {dockOpen && (
                 <>
@@ -837,6 +920,21 @@ export default function App() {
                     tab={dockTab}
                     onTab={setDockTab}
                     onReveal={revealInPreview}
+                    onMention={(path, isDir) => {
+                      const relative = relativeToProject(
+                        path,
+                        active.info.projectDir,
+                      );
+                      if (!relative) return;
+                      store.setDraft(active.info.id, {
+                        ...active.draft,
+                        text: appendMention(
+                          active.draft.text,
+                          formatMentionInsert(relative, isDir),
+                          isDir,
+                        ),
+                      });
+                    }}
                     previewRequest={previewRequest}
                     width={dockWidth}
                     refreshTick={gitRefreshTick}
@@ -1053,6 +1151,16 @@ export default function App() {
           onApplyPiUpdate={() => void store.applyPiUpdate()}
           onChange={(patch) => void store.updateSettings(patch)}
           onClose={() => setSettingsOpen(false)}
+          configProjectDir={active?.info.projectDir ?? null}
+          onReveal={
+            // The preview dock only exists with an open session.
+            active
+              ? (path) => {
+                  revealInPreview(path);
+                  setSettingsOpen(false);
+                }
+              : undefined
+          }
         />
 
         <RenameDialog
@@ -1105,6 +1213,14 @@ export default function App() {
       </main>
     </div>
   );
+}
+
+function pathBelongsToProject(path: string, projectDir: string): boolean {
+  const norm = (value: string) =>
+    value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const file = norm(path);
+  const root = norm(projectDir);
+  return file === root || file.startsWith(`${root}/`);
 }
 
 /** Ask the OS to open an exported file. */

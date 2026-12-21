@@ -1,0 +1,13 @@
+#!/bin/sh
+# A stand-in for pkg-config on the build server, where it is not installed.
+# Tauri's CLI asks a Linux host where the tray (appindicator) library lives,
+# with `pkg-config --libs-only-L <name>`, even when the target is Windows and
+# will never load it. Answer that one question; nothing else is known here.
+# Nothing in the Windows dependency graph asks pkg-config for anything.
+case "$*" in
+  "--libs-only-L "*appindicator3-0.1) printf '%s\n' '-L/usr/lib' ;;
+  *)
+    echo "pkg-config (pi-workbench stand-in): nothing is known about:$*" >&2
+    exit 1
+    ;;
+esac

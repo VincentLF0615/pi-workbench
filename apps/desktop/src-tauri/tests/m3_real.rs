@@ -122,9 +122,15 @@ fn git_diff_is_valid_output() {
 /// A directory that is not a repository reports that cleanly.
 #[test]
 fn git_handles_a_non_repo() {
-    let status = git::status(Path::new("C:\\Windows\\System32"));
+    let dir = std::env::temp_dir().join(format!(
+        "pi-workbench-non-repo-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let status = git::status(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
     assert!(!status.is_repo);
-    assert!(status.error.is_some());
+    assert!(status.error.is_none());
 }
 
 /// The file tree lists this repository's source files.

@@ -1,6 +1,6 @@
 [package]
 name = "pi-workbench"
-version = "0.1.4"
+version = "0.1.6"
 description = "Desktop workbench for the pi coding agent"
 authors = ["LuoFeng <2721951388@qq.com>"]
 edition = "2024"
@@ -19,6 +19,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
+portable-pty = "0.9.0"
 # Desktop only: keeps one app process and focuses the existing window when a
 # second launch is attempted.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

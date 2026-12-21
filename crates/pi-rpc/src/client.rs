@@ -101,8 +101,16 @@ struct Bus {
 impl Bus {
     fn subscribe(&self) -> Receiver<ClientEvent> {
         let (sender, receiver) = mpsc::channel();
-        let mut subscribers = self.subscribers.lock().unwrap();
-        for event in self.startup.lock().unwrap().drain(..) {
+        let mut subscribers = self
+            .subscribers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for event in self
+            .startup
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+        {
             let _ = sender.send(event);
         }
         subscribers.push(sender);
@@ -110,9 +118,15 @@ impl Bus {
     }
 
     fn publish(&self, event: ClientEvent) {
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut subscribers = self
+            .subscribers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if subscribers.is_empty() {
-            let mut startup = self.startup.lock().unwrap();
+            let mut startup = self
+                .startup
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if startup.len() == 256 {
                 startup.pop_front();
             }
@@ -253,7 +267,11 @@ impl PiClient {
     }
 
     pub fn has_exited(&self) -> bool {
-        self.inner.process_exit.lock().unwrap().is_some()
+        self.inner
+            .process_exit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 
     /// Subscribe to session events, UI requests and exit notifications.
@@ -266,7 +284,7 @@ impl PiClient {
         self.inner
             .stderr_tail
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .cloned()
             .collect()
@@ -279,7 +297,7 @@ impl PiClient {
         }
         self.commands
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .send(value)
             .map_err(|_| Error::Closed)
     }
@@ -312,7 +330,11 @@ impl PiClient {
 
         let (sender, receiver) = mpsc::channel();
         {
-            let mut pending = self.inner.pending.lock().unwrap();
+            let mut pending = self
+                .inner
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if self.is_closed() {
                 return Err(self.connection_error());
             }
@@ -322,8 +344,18 @@ impl PiClient {
             pending.insert(id.clone(), sender);
         }
 
-        if self.commands.lock().unwrap().send(command).is_err() {
-            self.inner.pending.lock().unwrap().remove(&id);
+        if self
+            .commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .send(command)
+            .is_err()
+        {
+            self.inner
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
             return Err(Error::Closed);
         }
 
@@ -341,18 +373,31 @@ impl PiClient {
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                self.inner.pending.lock().unwrap().remove(&id);
+                self.inner
+                    .pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id);
                 Err(Error::Timeout(wait))
             }
             Err(RecvTimeoutError::Disconnected) => {
-                self.inner.pending.lock().unwrap().remove(&id);
+                self.inner
+                    .pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id);
                 Err(self.connection_error())
             }
         }
     }
 
     fn connection_error(&self) -> Error {
-        match *self.inner.process_exit.lock().unwrap() {
+        match *self
+            .inner
+            .process_exit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             Some(code) => Error::Exited(code),
             None => Error::Closed,
         }
@@ -494,7 +539,13 @@ impl PiClient {
         disconnect(&self.inner);
         let deadline = Instant::now() + SHUTDOWN_GRACE;
         while Instant::now() < deadline {
-            if self.inner.process_exit.lock().unwrap().is_some() {
+            if self
+                .inner
+                .process_exit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+            {
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(25));
@@ -502,7 +553,13 @@ impl PiClient {
         kill_tree(self.pid);
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            if self.inner.process_exit.lock().unwrap().is_some() {
+            if self
+                .inner
+                .process_exit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+            {
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(25));
@@ -517,7 +574,13 @@ impl Drop for PiClient {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
         disconnect(&self.inner);
-        if self.inner.process_exit.lock().unwrap().is_none() {
+        if self
+            .inner
+            .process_exit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_none()
+        {
             kill_tree(self.pid);
         }
     }
@@ -525,7 +588,11 @@ impl Drop for PiClient {
 
 fn disconnect(inner: &Inner) {
     inner.closed.store(true, Ordering::SeqCst);
-    inner.pending.lock().unwrap().clear();
+    inner
+        .pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
 }
 
 fn spawn_writer(
@@ -596,7 +663,11 @@ fn dispatch(inner: &Arc<Inner>, line: Vec<u8>) {
     match parse_incoming(value) {
         Incoming::Response(response) => {
             if let Some(id) = &response.id {
-                let waiter = inner.pending.lock().unwrap().remove(id);
+                let waiter = inner
+                    .pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(id);
                 match waiter {
                     Some(waiter) => {
                         let _ = waiter.send(response);
@@ -625,7 +696,10 @@ fn dispatch(inner: &Arc<Inner>, line: Vec<u8>) {
 }
 
 fn push_stderr(inner: &Inner, line: String) {
-    let mut tail = inner.stderr_tail.lock().unwrap();
+    let mut tail = inner
+        .stderr_tail
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     tail.push_back(line);
     let mut bytes: usize = tail.iter().map(String::len).sum();
     while tail.len() > 200 || bytes > 1024 * 1024 {
@@ -662,7 +736,10 @@ fn spawn_stderr(mut stderr: std::process::ChildStderr, inner: Arc<Inner>) {
 fn spawn_waiter(mut child: Child, inner: Arc<Inner>) {
     thread::spawn(move || {
         let code = child.wait().ok().and_then(|status| status.code());
-        *inner.process_exit.lock().unwrap() = Some(code);
+        *inner
+            .process_exit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(code);
         // Give the reader time to dispatch buffered final responses before failing requests.
         let deadline = Instant::now() + Duration::from_millis(200);
         while !inner.reader_done.load(Ordering::SeqCst) && Instant::now() < deadline {
@@ -670,7 +747,12 @@ fn spawn_waiter(mut child: Child, inner: Arc<Inner>) {
         }
         disconnect(&inner);
         inner.bus.publish(ClientEvent::Exited(code));
-        inner.bus.subscribers.lock().unwrap().clear();
+        inner
+            .bus
+            .subscribers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     });
 }
 

@@ -790,6 +790,121 @@ pub async fn git_diff(
     .map_err(|e| e.to_string())?
 }
 
+/// Stage files into the index. Untracked entries are included (`git add -A`).
+#[tauri::command]
+pub async fn git_stage(project_dir: String, paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::git::stage(Path::new(&project_dir), &paths))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Unstage files back into the worktree.
+#[tauri::command]
+pub async fn git_unstage(project_dir: String, paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::unstage(Path::new(&project_dir), &paths)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Commit the staged index with a non-empty message.
+#[tauri::command]
+pub async fn git_commit(project_dir: String, message: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::commit(Path::new(&project_dir), &message)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Apply one unified-diff hunk to the index, or reverse it to unstage.
+#[tauri::command]
+pub async fn git_apply_patch(
+    project_dir: String,
+    patch: String,
+    reverse: Option<bool>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::apply_patch(Path::new(&project_dir), &patch, reverse.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_branches(project_dir: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::git::list_branches(Path::new(&project_dir)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_checkout(project_dir: String, name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::checkout_branch(Path::new(&project_dir), &name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_create_branch(project_dir: String, name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::git::create_branch(Path::new(&project_dir), &name)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn pty_open(
+    app: tauri::AppHandle,
+    terminals: State<'_, Arc<crate::pty::TerminalState>>,
+    cwd: String,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> Result<crate::pty::TerminalInfo, String> {
+    let terminals = Arc::clone(terminals.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        terminals.open(
+            app,
+            Path::new(&cwd),
+            cols.unwrap_or(80),
+            rows.unwrap_or(24),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn pty_write(
+    terminals: State<'_, Arc<crate::pty::TerminalState>>,
+    id: String,
+    data: String,
+) -> Result<(), String> {
+    terminals.write(&id, &data)
+}
+
+#[tauri::command]
+pub fn pty_resize(
+    terminals: State<'_, Arc<crate::pty::TerminalState>>,
+    id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    terminals.resize(&id, cols, rows)
+}
+
+#[tauri::command]
+pub fn pty_close(
+    terminals: State<'_, Arc<crate::pty::TerminalState>>,
+    id: String,
+) -> Result<(), String> {
+    terminals.close(&id)
+}
+
 /// List a project's files. `depth` 1 means one level; larger walks deeper.
 #[tauri::command]
 pub async fn list_files(
@@ -825,6 +940,36 @@ pub async fn read_text_file(
 #[tauri::command]
 pub fn file_language(path: String) -> String {
     crate::files::language_of(Path::new(&path)).to_string()
+}
+
+/// Save an edited preview file back to disk, refusing to overwrite external
+/// changes when `if_matches` no longer matches what is on disk.
+#[tauri::command]
+pub async fn write_text_file(
+    path: String,
+    content: String,
+    if_matches: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::files::write_text(Path::new(&path), &content, if_matches.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One of pi's configuration files (models/auth/settings), read-only and with
+/// key-like values masked, for the settings page's config cards. The project
+/// decides which agent directory is read, the same way sessions are launched.
+#[tauri::command]
+pub async fn read_pi_config(
+    kind: String,
+    project_dir: Option<String>,
+) -> Result<crate::pi_config::PiConfigFile, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::pi_config::read_for_project(&kind, project_dir.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// pi's recent stderr output, for the log panel.

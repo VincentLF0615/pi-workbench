@@ -52,11 +52,17 @@ impl PiUpdateState {
     }
 
     pub fn get(&self) -> PiUpdateStatus {
-        self.inner.lock().unwrap().clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn patch(&self, patch: impl FnOnce(&mut PiUpdateStatus)) {
-        let mut status = self.inner.lock().unwrap();
+        let mut status = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         patch(&mut status);
     }
 

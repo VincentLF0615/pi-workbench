@@ -39,11 +39,18 @@ pub struct StartupState {
 
 impl StartupState {
     pub fn set(&self, intent: Option<StartupIntent>) {
-        *self.intent.lock().unwrap() = intent.filter(|intent| !intent.is_empty());
+        *self
+            .intent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            intent.filter(|intent| !intent.is_empty());
     }
 
     pub fn take(&self) -> Option<StartupIntent> {
-        self.intent.lock().unwrap().take()
+        self.intent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 }
 

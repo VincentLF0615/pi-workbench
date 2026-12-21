@@ -208,7 +208,10 @@ pub fn read_session_file(path: &Path) -> Option<SessionFile> {
     let metadata = fs::metadata(path).ok()?;
     let modified = metadata.modified().ok()?;
     let cache = CACHE.get_or_init(Mutex::default);
-    if let Some((stamp, size, result)) = cache.lock().unwrap().get(path)
+    if let Some((stamp, size, result)) = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(path)
         && *stamp == modified
         && *size == metadata.len()
     {
@@ -279,7 +282,9 @@ pub fn read_session_file(path: &Path) -> Option<SessionFile> {
         message_count,
         modified_at,
     };
-    let mut cache = cache.lock().unwrap();
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if cache.len() >= 4096 {
         cache.clear();
     }

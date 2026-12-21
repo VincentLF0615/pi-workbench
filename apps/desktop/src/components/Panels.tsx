@@ -1,8 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import piMark from "../assets/pi-mark.png";
+import { api } from "../lib/api";
 import { useDialogFocus } from "../lib/useDialogFocus";
 
 import type {
+  PiConfigFile,
+  PiConfigKind,
   PiSetup,
   PiUpdateStatus,
   SearchHit,
@@ -422,6 +426,8 @@ export function SettingsDialog({
   onApplyPiUpdate,
   onChange,
   onClose,
+  configProjectDir = null,
+  onReveal,
 }: {
   open: boolean;
   settings: {
@@ -443,6 +449,10 @@ export function SettingsDialog({
   onApplyPiUpdate: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onClose: () => void;
+  /** The active project: it decides which pi agent directory is shown. */
+  configProjectDir?: string | null;
+  /** Opens a file in the preview pane; omitted when no session is open. */
+  onReveal?: (path: string) => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -451,6 +461,22 @@ export function SettingsDialog({
     onClose,
     dialogRef,
   });
+  // The running app's own version, so the label never lags a release behind.
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void getVersion()
+      .then((value) => {
+        if (alive) setVersion(value);
+      })
+      .catch(() => {
+        // Not running inside Tauri (preview, tests): the label is left out.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div
@@ -711,6 +737,8 @@ export function SettingsDialog({
             </p>
           )}
 
+          <PiConfigCards projectDir={configProjectDir} onReveal={onReveal} />
+
           <PiSetupsEditor
             setups={settings.piSetups ?? []}
             onChange={(piSetups) => onChange({ piSetups })}
@@ -720,7 +748,8 @@ export function SettingsDialog({
             <img src={piMark} alt="Pi Workbench 图标" />
             <div>
               <h3>
-                Pi Workbench <span className="about-version">v0.1.3</span>
+                Pi Workbench{" "}
+                {version && <span className="about-version">v{version}</span>}
               </h3>
               <p>
                 纯原生 Pi RPC 桌面工作台，零额外提示词注入，复用本机 Pi
@@ -747,6 +776,230 @@ export function SettingsDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+/** pi's configuration files the settings page shows, and what each holds. */
+const PI_CONFIG_FILES: {
+  kind: PiConfigKind;
+  name: string;
+  description: string;
+}[] = [
+  {
+    kind: "models",
+    name: "models.json",
+    description: "服务商、接口地址与模型",
+  },
+  {
+    kind: "auth",
+    name: "auth.json",
+    description: "各服务商的凭据（密钥已脱敏）",
+  },
+  {
+    kind: "settings",
+    name: "settings.json",
+    description: "默认模型、主题等全局设置",
+  },
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The lines a config card lists for a parsed file; secrets are masked
+ *  before they reach here (backend `mask_secrets`). */
+export function summarizePiConfig(
+  kind: PiConfigKind,
+  value: unknown,
+  limit = 8,
+): string[] {
+  if (!isRecord(value)) return [];
+  let lines: string[];
+  if (kind === "models" && isRecord(value.providers)) {
+    lines = Object.entries(value.providers).map(([name, provider]) => {
+      const models =
+        isRecord(provider) && Array.isArray(provider.models)
+          ? provider.models.length
+          : 0;
+      return models ? `${name} · ${models} 个模型` : name;
+    });
+  } else if (kind === "auth") {
+    const names = Object.keys(value);
+    lines = names.length ? [`已配置凭据：${names.join("、")}`] : [];
+  } else if (kind === "settings") {
+    // pi writes settings.json flat: one scalar per key.
+    lines = Object.entries(value)
+      .filter(([, item]) => item === null || typeof item !== "object")
+      .map(([key, item]) => `${key} = ${JSON.stringify(item)}`);
+  } else {
+    lines = Object.keys(value);
+  }
+  return lines.length > limit
+    ? [...lines.slice(0, limit), `…还有 ${lines.length - limit} 项`]
+    : lines;
+}
+
+/** Read-only cards for pi's own configuration files. */
+export function PiConfigCards({
+  projectDir,
+  onReveal,
+}: {
+  projectDir?: string | null;
+  /** Opens a file in the preview pane; omitted when no session is open. */
+  onReveal?: (path: string) => void;
+}) {
+  // A string where a file should be is the error that kept it from loading.
+  const [files, setFiles] = useState<
+    Record<PiConfigKind, PiConfigFile | string | null>
+  >({ models: null, auth: null, settings: null });
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setFiles({ models: null, auth: null, settings: null });
+    void Promise.all(
+      PI_CONFIG_FILES.map(({ kind }) =>
+        api.readPiConfig(kind, projectDir).then(
+          (file): [PiConfigKind, PiConfigFile | string] => [kind, file],
+          (cause): [PiConfigKind, PiConfigFile | string] => [
+            kind,
+            cause instanceof Error ? cause.message : String(cause),
+          ],
+        ),
+      ),
+    ).then((entries) => {
+      if (!alive) return;
+      const byKind = Object.fromEntries(entries) as Partial<
+        Record<PiConfigKind, PiConfigFile | string>
+      >;
+      setFiles({
+        models: byKind.models ?? null,
+        auth: byKind.auth ?? null,
+        settings: byKind.settings ?? null,
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [projectDir]);
+
+  const openWith = async (
+    action: "openPath" | "revealItemInDir",
+    path: string,
+  ) => {
+    setActionError(null);
+    try {
+      const opener = await import("@tauri-apps/plugin-opener");
+      await opener[action](path);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  // Where pi keeps these files: the folder of whichever one was resolved.
+  const anyPath = Object.values(files).find(
+    (entry): entry is PiConfigFile => !!entry && typeof entry !== "string",
+  )?.path;
+  const directory = anyPath?.replace(/[\\/][^\\/]+$/, "") ?? null;
+  const loading = !Object.values(files).some((entry) => entry !== null);
+
+  return (
+    <section className="setup-section" aria-label="Pi 配置文件">
+      <div className="setting-row">
+        <span className="setting-label">Pi 配置文件</span>
+        {directory && (
+          <span className="setting-control pi-config-dir" title={anyPath}>
+            {directory}
+          </span>
+        )}
+      </div>
+      <div className="setting-note">
+        只读展示当前项目所用 Pi
+        的配置，密钥已脱敏。要修改请用编辑器打开，改动在新会话中生效。
+      </div>
+      {loading && <div className="muted">正在读取…</div>}
+      {PI_CONFIG_FILES.map(({ kind, name, description }) => {
+        const entry = files[kind];
+        const config = entry && typeof entry !== "string" ? entry : null;
+        const failure = typeof entry === "string" ? entry : null;
+        const lines = config ? summarizePiConfig(kind, config.value) : [];
+        const state = failure
+          ? "读取失败"
+          : !config
+            ? "读取中…"
+            : !config.exists
+              ? "未创建"
+              : lines.length
+                ? `${lines.length} 项`
+                : "空";
+        return (
+          <div
+            className={`pi-config-card ${failure ? "failed" : ""}`}
+            key={kind}
+          >
+            <div className="pi-config-card-head">
+              <span className="pi-config-name">{name}</span>
+              <span className="pi-config-state">{state}</span>
+            </div>
+            <div className="pi-config-description">{description}</div>
+            {failure ? (
+              <div className="row-error" role="alert">
+                {failure}
+              </div>
+            ) : config?.exists ? (
+              lines.length ? (
+                <ul className="pi-config-lines">
+                  {lines.map((line) => (
+                    <li key={line}>
+                      <code>{line}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="muted">文件为空</div>
+              )
+            ) : config ? (
+              <div className="muted">这个文件还不存在</div>
+            ) : null}
+            {config && (
+              <div className="pi-config-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!config.exists}
+                  onClick={() => void openWith("openPath", config.path)}
+                >
+                  用默认程序打开
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!config.exists}
+                  onClick={() => void openWith("revealItemInDir", config.path)}
+                >
+                  在资源管理器中显示
+                </button>
+                {onReveal && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!config.exists}
+                    onClick={() => onReveal(config.path)}
+                  >
+                    在预览中打开
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {actionError && (
+        <div className="row-error" role="alert">
+          {actionError}
+        </div>
+      )}
+    </section>
   );
 }
 

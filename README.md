@@ -1,6 +1,6 @@
 # pi Workbench
 
-> 作者：[LuoFeng (VincentLF0615)](https://github.com/VincentLF0615) · MIT License
+> 作者：[LuoFeng (VincentLF0615)](https://github.com/VincentLF0615) · MIT License · [English](README.en.md)
 
 用 Rust + Tauri 2 给 [pi coding agent](https://github.com/earendil-works/pi) 写一个桌面工作台（Windows 优先）。
 
@@ -16,7 +16,7 @@
 ┌───────────────▼───────────────────────────────▼────────────────┐
 │                    Tauri 后端 (src-tauri)                       │
 │  SessionState: 每个打开的会话一个 pi 进程                        │
-│  commands: 24 个 Tauri 命令（会话/提示/模型/压缩/导出/扩展 UI）   │
+│  commands: 66 个 Tauri 命令（会话/模型/导出/Git/文件/终端/扩展 UI） │
 │  pump 线程: 按 16ms 窗口批量转发事件                             │
 └───────────────┬────────────────────────────────────────────────┘
                 │ 依赖（纯 Rust，可单测）
@@ -31,7 +31,31 @@
         pi 子进程：node pi-launcher.js --mode rpc [--session ...]
 ```
 
-## 当前版本：0.1.4
+## 当前版本：0.1.6（未发布）
+
+2026-12-21 **0.1.6 对照社区 GUI 的日常交互**：继续只驱动官方 `pi --mode rpc`、不注入提示词。对照 PiDeck 与 oh-my-pi-gui 补上输入引用、分屏、按块暂存、用量拆解和项目终端。
+
+- **`@` 引用项目文件**：输入框键入 `@` 列出项目文件；选中后写入 `@相对路径`，带空格的路径写成 `@"path with space"`。目录写成 `@dir/` 并可继续往下找。文件树每行的 `@` 可把该路径插进当前草稿。
+- **双会话分屏**：工具栏「分屏」或会话菜单「在右侧分屏」并排显示两个已打开会话，各自保留转录、输入和模型选择。点某一侧即把它设为当前会话，右侧面板跟随该侧项目。
+- **按块暂存与分支**：改动面板的 diff 可对单个 hunk「暂存此块 / 取消暂存此块」。分支下拉可切换本地分支，也可从当前 HEAD 创建并切换。推送与 stash 仍不包含。
+- **用量拆解**：点击上下文用量环，展示 `get_session_stats` 已报告的上下文、输入/输出/缓存 token、消息与工具次数、费用。不编造 Pi RPC 没有提供的系统提示/技能拆分。
+- **项目终端**：右侧新增「终端」页（Ctrl+`），在当前项目目录启动本机 shell。这是给用户用的 PTY，不包装、不替代 pi 进程。
+
+### 历史记录（0.1.5）
+
+2026-12-20 **0.1.5 工作台补齐与安全加固**：保持纯原生 `pi --mode rpc`、零额外提示词注入的架构不变，补上日常工作流里缺口最大的三块能力，并收紧渲染进程的安全边界。
+
+- **Git 暂存与提交**：「改动」面板按「冲突 / 已暂存 / 未暂存」分组，勾选即暂存、取消勾选即取消暂存，也有「全部暂存 / 全部取消暂存」；已暂存的行查看 `--cached` 差异；底部提交条（Ctrl+Enter）提交到本地仓库。全部通过本机 `git` 命令完成，不点击就不会改动索引。合并冲突的文件单独列出且不能提交；未配置提交身份时在 git 的报错后附上设置指引。
+- **预览区编辑与保存**：「预览」面板新增「编辑」，Ctrl+S 保存。保存时带上打开那一刻的内容快照，文件在此期间被 Pi 或其他程序改过就拒绝写入，并提供「重新加载（放弃修改）」；文件原有的 CRLF / LF 保持不变。未保存的修改在切换右侧标签、请求打开其他文件时都不会丢，后者会等到保存或放弃后再打开。超过预览上限（编辑会丢尾部）或非 UTF-8 文本的文件不允许编辑。
+- **Pi 配置卡片**：设置页只读展示当前项目所用 Pi 的 `models.json` / `auth.json` / `settings.json`：按服务商统计模型数、已配置凭据的服务商、各项全局设置。键名含 key / token / secret / password / authorization / cookie / credential / signature 的字符串字段在后端脱敏，只保留末 4 位。每张卡片可用默认程序打开、在资源管理器中显示，有会话时还能在预览中打开；Workbench 自身不改写这些文件。
+- **内容安全策略（CSP）**：`security.csp` 从 `null` 收紧为 `default-src 'self'`，脚本仅限自身（不允许 `unsafe-eval`）、`object-src 'none'`，图片限自身与 `data:` / `blob:`，连接仅限自身与 Tauri IPC。`tauri build` 的产物都会应用（`tauri dev` 不受影响）；Tauri 2.13 通过 HTTP 响应头下发，而不是 meta 标签。
+- **健壮性**：非测试代码里的 48 处锁 `unwrap()` 改为中毒后恢复。发布构建启用了 `panic = "abort"`，此前只要有一个线程持锁时 panic，整个应用就会直接退出；现在受保护的普通数据结构仍可继续使用。Git 写操作在后端串行化，避免连续点击时撞上 `.git/index.lock`。
+- 设置页「关于」的版本号改为读取运行中的应用版本，不再手写。
+- 新增英文说明 [README.en.md](README.en.md)。
+
+验证数据与实机验收记录见 [docs/verification-2026-12-20.md](docs/verification-2026-12-20.md)。发布暂缓：工作台自带的两种 Pi 副本目前加载不了 `--extension` 桥、开不了会话，见「已知限制」与验收记录里的「待决问题」。
+
+### 历史记录（0.1.4）
 
 2026-12-15 **0.1.4 会话切换残留修复**：
 
@@ -94,12 +118,14 @@ pi-workbench/
   apps/desktop/               Tauri 2 + React 19 桌面应用
     src/lib/{types,api,store}.ts   协议类型 / IPC 封装 / 会话状态与事件归约
     src/components/           Markdown、Transcript、Composer（模型选择/上下文环/扩展对话框）
-    src-tauri/src/            session（会话注册表）、commands（30 个命令）、sessions（会话索引）、settings（app 设置）、git（porcelain v2）、files（文件树与预览）
+    src-tauri/src/            session（会话注册表）、commands（66 个命令）、sessions（会话索引）、settings（app 设置）、git（porcelain v2、暂存与提交、按块与分支）、pty（项目终端）、files（文件树、预览与保存）、pi_config（Pi 配置只读视图）
   tools/dev.ps1               构建/测试/lint/打包/探针/启动应用脚本
   tools/bundle.ps1             NSIS + MSI 打包（带日志与 CARGO_TARGET_DIR）
   tools/run-app.ps1            带日志启动桌面应用
   tools/install-msvc.ps1      MSVC + Windows SDK 安装脚本
   tools/make-icons.py          应用图标生成
+  tools/verify-gui.mjs         对构建产物做 52 项端到端检查（WebView2 调试端口）
+  tools/remote-build.mjs       交给局域网 Ubuntu 交叉编译并取回产物；tools/remote/ 是服务器端脚本
   tools/rpc-smoke.ps1          .NET 管道版协议冒烟（备用诊断）
   docs/protocol-notes.md      pi 1.6.0 RPC 协议笔记
 ```
@@ -116,6 +142,7 @@ pwsh -File tools\dev.ps1 smoke
 pwsh -File tools\dev.ps1 web           # vite dev server only
 pwsh -File tools\dev.ps1 app          # full Tauri desktop app
 pwsh -File tools\dev.ps1 clean        # 手动清理 Cargo 编译中间产物
+pwsh -File tools\dev.ps1 remote -- --host user@box   # 交给局域网 Ubuntu 编译，见下方「远程构建」
 ```
 
 `build`、`test` 和 `bundle` **成功后**默认删除 `E:\pi-workbench-build` 中的 `build`、`deps`、`incremental`、`.fingerprint` 等可再生中间目录，保留目标目录根部的可执行文件以及 `release\bundle` 下的 NSIS/MSI 安装包。这样代价是下次编译需要重新生成依赖对象；调试 `app` 时不自动清理。
@@ -125,6 +152,24 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 清理不会删除源码、`node_modules`、内置 `vendor-pi`、已安装的 Workbench、Pi 配置/会话或自动更新缓存。设置 `PI_WORKBENCH_KEEP_BUILD_ARTIFACTS=1` 可暂时保留 Cargo 缓存以加速连续编译；也可单独运行 `pwsh -File tools\clean-build.ps1 -WhatIf` 预览释放空间。
 
 `pi-probe` 参数：`--cwd`、`--prompt`、`--session`、`--executable`、`--no-session`、`--json`、`--timeout`、`--arg`。
+
+### 远程构建（局域网 Ubuntu）
+
+Rust 编译是发版时最慢、最吃机器的一步，可以交给局域网里的一台 Ubuntu 去交叉编译 Windows 目标，本机只负责取回产物：
+
+```powershell
+pwsh -File tools\dev.ps1 remote -- --setup                      # 首次：准备服务器，会弹出一个终端窗口输入 sudo 密码
+pwsh -File tools\dev.ps1 remote -- --host user@box --verify     # 同步工作树 → 远程构建 → 取回 → 跑 52 项验收
+```
+
+`--host` 也可以用环境变量 `PI_WORKBENCH_BUILD_HOST` 固定下来。其余参数：`--debug`（带生产前端的调试版，不打安装包）、`--no-sync`（直接构建服务器上已有的源码）。
+
+- **服务器需要什么**：能访问 rust-lang、crates.io、npm、nodejs.org 和微软的 SDK 下载地址；不需要 GitHub。官方 Rust 源很慢的网络下，`--setup` 加上 `--rsproxy`，让工具链和 crates 走 rsproxy.cn（实测 6.7 MB/s 对 42 KB/s）。首次准备安装系统包 `clang lld llvm nsis`（sudo），其余都装在用户目录：Rust、cargo-xwin 在 `~/.cargo`，Node.js 在 `~/pi-workbench-toolchain`，编译缓存在 `~/pi-workbench-build`。Tauri 每次打包都会从 GitHub 下载 NSIS 插件，`--setup` 把本机缓存里的那份连同 `NSIS.exe` 一起送过去，服务器的 `~/.cache/tauri` 因此不再需要联网取它。
+- **发过去的是什么**：工作树按现状发送，未提交的改动也算在内。经 git 的临时索引导出，换行按 git 的规则规范化，不产生提交或贮藏；`vendor-pi/` 被 git 忽略，随源码一起发送。
+- **和本机构建一致**：目标与本机测试用的是同一个三元组 `x86_64-pc-windows-msvc`，链接器换成 lld-link，CRT 与 Windows SDK 由 cargo-xwin 提供；Rust 版本钉在本机 `rustc -V` 的版本，前端用本机 Node 的同一大版本。
+- **只出 exe 和 NSIS**：MSI 的 WiX 工具链只能在 Windows 上运行，需要 MSI 时仍在本机执行 `dev.ps1 bundle`。
+- **测试仍在本机**：Rust 测试是 Windows 专属的；类型检查随远程构建一起执行。
+- 产物在 `E:\pi-workbench-remote\<版本>\<目标>\<profile>\`，旁边的 `build-info.json` 记录主机、工具链和时间；可用 `PI_WORKBENCH_REMOTE_DIR` 改位置。
 
 ## M1 界面功能
 
@@ -141,17 +186,19 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 - **标签「⋯」/右键菜单**：重命名 / 从某条消息分叉 / 克隆为新会话 / 压缩 / 导出 HTML / 删除会话文件（优先走回收站）；支持 ↑↓、Home/End、Esc，重命名和删除使用应用内对话框
 - **分叉对话框**：列出会话里所有用户消息，选一条即开新标签
 - **会话树面板**：只读展示 pi 的 entry 树（message / compaction / model_change / thinking_level_change），每条消息旁有「分叉」按钮
+- **消息行操作**：用户消息上的「编辑」把会话退回这条消息之前，并把文字放回输入框；任意回答上的「从这里继续」把会话移到这个回答，后面的记录留在树上。两者都通过随应用下发的 `--extension` 桥调用 Pi 的扩展 API（`navigateTree`），不打开新标签
 - **命令面板**（Ctrl+K）：pi 的扩展命令 / 提示模板 / 技能，按来源标注，↑↓ 选择、Enter 即作为 `/name` 发送
-- **设置页**：主题（跟随系统/亮/暗）、字号、字体、侧栏宽度、是否默认展开工具详情、日志级别；写入 `%APPDATA%\pi-workbench\settings.json`，原子保存
+- **设置页**：主题（跟随系统/亮/羊皮纸/暗）、字号、字体、侧栏与右侧面板宽度、是否默认展开工具详情、日志级别、托盘与 Pi 自动更新；写入 `%APPDATA%\pi-workbench\settings.json`，原子保存。另有只读的 **Pi 配置卡片**：当前项目所用 Pi 的 `models.json` / `auth.json` / `settings.json` 摘要，密钥类字段在后端脱敏，可一键用默认程序打开
 - **侧栏宽度**可拖动调节，设置即时生效
 
 ## M3 代码工作台
 
-- **右侧 dock**（Ctrl+B 或工具栏「面板」开关），四个标签页：
+- **右侧 dock**（Ctrl+B 或工具栏「面板」开关），五个标签页：
   - **文件**：项目文件树，目录可展开，自动跳过 `.git`/`node_modules`/`target` 等生成目录；目录在前、文件在后按名排序
-  - **改动**：`git status --porcelain=v2` 实时状态，按 M/A/D/R/? 着色，显示分支名与改动数；点文件看 diff，双击在预览中打开
-  - **预览**：文件内容（默认 512KB 上限，超限截断并提示），带语言标注；从文件树、改动列表或工具卡片点击均可打开
+  - **改动**：`git status --porcelain=v2` 实时状态，按「冲突 / 已暂存 / 未暂存」分组，M/A/D/R/? 着色，显示分支名与改动数。勾选即暂存、取消勾选即取消暂存（也有「全部暂存 / 全部取消暂存」）；点文件看对应的已暂存或工作区 diff，双击在预览中打开；底部提交条写信息后提交（Ctrl+Enter）。全部通过本机 `git` 命令完成
+  - **预览**：文件内容（默认 512KB 上限，超限截断并提示），带行号与语言标注；从文件树、改动列表或工具卡片点击均可打开。点「编辑」可直接改，Ctrl+S 保存：带上打开时的内容快照，文件在磁盘上被改过就拒绝写入；保持原有换行符，未保存的修改不会因为切换标签或打开别的文件而丢失
   - **日志**：pi 的 stderr 环形缓冲（最近 200 行），可刷新
+  - **终端**：当前项目目录里的本机 shell（Ctrl+`），可重启
 - **工具卡片跳转**：`read`/`edit`/`write` 等带 `path` 参数的工具，路径显示为可点链接，点击即在预览面板打开
 - **git diff 渲染**：等宽字体、保留原始 diff 格式，不含 ANSI 颜色转义
 
@@ -170,7 +217,7 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 - **启动恢复**：`%APPDATA%\pi-workbench\settings.json` 记录 `last_project` 与 `open_sessions`；启动时优先命令行意图，否则重开上次的会话。关闭标签会同步移除记录
 - **Pi 更新提示**：不显示「测试版本未验证」横幅；仅当 npm 官方源确有新版本、正在拉取/安装或已下载待新会话生效时，在顶栏显示可点击的小胶囊徽标。设置页展示当前来源、当前版本与 npm 最新版
 - **内置 pi 与首次安装**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT）。非静默安装时，若检测不到本机 pi（`~/.pi/agent`、npm 全局、工作台托管副本或 PATH），会询问并调用官方 `https://pi.dev/install.ps1` 在独立终端安装；静默安装跳过。运行中没有可用 pi 且有 Node.js 时，会从 npm 官方源拉取并校验正式版。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机官方托管安装（`~/.pi/agent`）→ 工作台托管副本 → 安装包内置副本 → PATH
-- **更新安全**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本或安装包内置副本，保留最近一个旧版本。现有会话不中途换进程，新会话使用新版。官方/PATH/npm 等外部安装只检查并展示 npm latest，绝不由工作台覆写文件；用户明确点击更新时通过可见终端运行 `pi update`。
+- **更新安全**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本并保留最近一个旧版本（工作台自己的这两种副本目前都加载不了 `--extension` 桥，见「已知限制」）。现有会话不中途换进程，新会话使用新版。官方/PATH/npm 等外部安装只检查并展示 npm latest，绝不由工作台覆写文件；用户明确点击更新时通过可见终端运行 `pi update`。
 - **打包**：`tools\bundle.ps1` 产出 NSIS（当前用户安装，含简体中文）与 MSI
 
 ## 关键设计
@@ -181,6 +228,8 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 - **只按 `\n` 分帧**，绝不用会按 `U+2028/U+2029` 切分的通用行读取；单行上限 64 MiB，超限丢弃并重新同步。
 - **命令用 `id` 关联响应**；无 id 的 `parse` 错误走全局错误事件。
 - **协议容错**：未知事件、未知字段一律忽略/记日志，不崩。
+- **锁中毒后恢复**：发布构建是 `panic = "abort"`，一个线程持锁时 panic 就是整个应用退出。非测试代码里的锁一律 `lock().unwrap_or_else(PoisonError::into_inner)`——它们保护的都是普通数据结构，中毒标记只会把一次可恢复的失败放大成崩溃。唯一保留的 `expect` 是 Tauri 引导（此时还没有窗口，无从降级）。
+- **渲染进程 CSP**：`security.csp` 收紧为 `default-src 'self'`，脚本仅限自身、不允许 `unsafe-eval`、`object-src 'none'`，图片限自身与 `data:` / `blob:`，连接仅限自身与 Tauri IPC。`tauri build` 的产物都会应用，`tauri dev` 不应用（见下方第 13 条）。
 - 关闭顺序：`abort`（可选）→ 关 stdin → 等 5s → 杀进程树。
 
 ## Windows 环境结论（踩过的坑，重要）
@@ -201,6 +250,9 @@ Windows 下构建脚本默认将 Cargo 编译输出放到 `E:\pi-workbench-build
 10. **端口 1420 会被残留 vite 占用**：`tauri dev` 会因此起不来；先 `Get-NetTCPConnection -LocalPort 1420` 找到占用进程并结束。
 11. **`GIT_CONFIG_PARAMETERS` 必须带引号**：写成 `color.ui=false` 会让 git 报 `bogus format` 并中止所有命令；正确形式是 `'color.ui=false'`。
 12. **porcelain v2 的字段数是 9 段**：`1 <XY> <sub> <mH> <mI> <mW> <hH> <path>`，其中三个 mode 列加两个对象 id 共 5 个，rename（`2`）再多一个 score 字段。用 `splitn` 只切固定前缀，剩下的整段当 path，这样路径里带空格也不会被切碎。
+13. **CSP 是通过响应头下发的，不是 `<meta>` 标签**：`document.querySelector('meta[http-equiv=...]')` 查不到是正常的，要用 `fetch(location.href)` 读响应头，或直接用一张远程图片探测是否被拦截。`tauri build`（包括 `--debug --no-bundle`）都会应用 `security.csp`；`tauri dev` 不应用。要快速拿到带策略的生产前端做验收，用 `npm run tauri build -- --debug --no-bundle`，不必等 release 的 LTO。
+14. **直接 `cargo build` / `cargo test` 产出的调试二进制不能单独运行**：它内嵌的是 dev server 地址（`http://127.0.0.1:1420/`），没有 `tauri dev` 在跑时会显示 `chrome-error://chromewebdata/`。脱离 `tauri dev` 启动请用 `tauri build` 的产物。
+14. **WebView2 的调试端口用环境变量开**：启动前设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<端口>`，再用 CDP 连 `http://127.0.0.1:<端口>/json`，就能在生产构建上读控制台、执行脚本和截图；不需要开 devtools 功能。
 
 ## 交付物
 
@@ -211,19 +263,25 @@ pwsh -File tools\bundle.ps1
 
 产物位于 `E:\pi-workbench-build\release\bundle\`（可通过 `CARGO_TARGET_DIR` 覆盖）：
 
-- `nsis/Pi Workbench_0.1.1_x64-setup.exe`
-- `msi/Pi Workbench_0.1.1_x64_en-US.msi`
+- `nsis/Pi Workbench_0.1.6_x64-setup.exe`
+- `msi/Pi Workbench_0.1.6_x64_en-US.msi`
 
 安装后可从命令行或开始菜单启动，支持 `pi-workbench <目录>` 与 `pi-workbench --session <文件>`。
 
 ## 明确不做（本版范围外）
 
-插件 / live view 系统、内置 agent 逻辑、macOS / Linux 打包、Workbench 自身自动更新、PTY 终端。
+插件 / live view 系统、内置 agent 逻辑、macOS / Linux 打包、Workbench 自身自动更新、应用内直接改写 Pi 的配置文件。
+
+Git 推送与 stash 仍不包含。
 
 ## 已知限制
 
 - pi 的 `ctx.ui` 中 `custom()`、`setFooter` 等终端专属能力在 RPC 模式下不可用，界面显示「终端专属」提示而非功能
-- 会话树的「移动到某个 leaf」pi 的 RPC 未提供命令，当前只读 + fork/clone
+- pi 的 RPC 没有「移动会话 leaf」的命令，「编辑」与「从这里继续」依赖随应用下发的 `--extension` 桥；桥文件写不出来时这两个操作会说明缺口，其余功能不受影响。会话树面板本身仍是只读（可分叉）
+- 工作台自己的两种 pi 副本——安装包内置副本，以及应用从 npm 装到 `%LOCALAPPDATA%\pi-workbench\pi` 的托管副本——都只带 `dist` 与 `package.json`，没有扩展加载器（`jiti`），加载不了上面这个 `--extension` 桥；而工作台每次启动都会带上它，所以只用这两种副本时 pi 进程会立刻退出，显示「会话启动失败：the pi connection is closed」。本机有完整安装的 pi（官方安装器的 `~/.pi/agent`、npm 全局、PATH）时不受影响
+- 预览区只能编辑不超过预览上限的 UTF-8 文本文件；其他文件只读
+- Git 面板支持按文件/按块暂存、本地提交与本地分支切换/创建；没有推送或 stash
+- Pi 配置卡片是只读的，改动要在外部编辑器里完成，并在新会话中生效
 - 未做 pi 版本的功能矩阵测试，仅做主/次版本号提示
 - 停止时只能恢复排队文字；`clear_queue` 不返回排队图片附件，图片需重新添加
 

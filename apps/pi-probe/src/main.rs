@@ -201,7 +201,7 @@ fn main() {
                                 first_delta = Some(started.elapsed());
                                 eprintln!(
                                     "pi-probe: first text delta after {:?}",
-                                    first_delta.unwrap()
+                                    started.elapsed()
                                 );
                             }
                             print!("{delta}");

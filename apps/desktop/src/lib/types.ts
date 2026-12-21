@@ -532,8 +532,22 @@ export interface FileNode {
 export interface TextFile {
   path: string;
   text: string;
+  /** False for binary or non-UTF-8 files, which the preview must not edit. */
+  utf8?: boolean;
   truncated: boolean;
   total_bytes: number;
+}
+
+/** pi's own configuration files the settings page can show. */
+export type PiConfigKind = "models" | "auth" | "settings";
+
+/** One of pi's configuration files, read for display with secrets masked. */
+export interface PiConfigFile {
+  kind: PiConfigKind;
+  path: string;
+  exists: boolean;
+  /** Parsed JSON (`null` when the file does not exist). */
+  value: unknown;
 }
 
 /** What this launch was asked to open. */

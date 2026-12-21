@@ -907,8 +907,56 @@ body.resizing-cols * {
 }
 
 .composer-main {
+  position: relative;
   padding: 10px 14px 4px;
   gap: 0;
+}
+
+.composer-mention {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  z-index: 8;
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.composer-mention-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-mention-item.active,
+.composer-mention-item:hover {
+  background: var(--bg-hover);
+}
+
+.composer-mention-name {
+  font-weight: 600;
+}
+
+.composer-mention-path {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-input {
@@ -1487,6 +1535,219 @@ body.resizing-cols * {
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The preview stays mounted while another dock tab is shown, so an open
+   edit and its unsaved draft survive. */
+.dock-pane {
+  display: contents;
+}
+
+.dock-pane[hidden] {
+  display: none;
+}
+
+/* ---------- file editing in the preview ---------- */
+.preview-btn {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.preview-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.preview-btn.primary {
+  border-color: var(--brand);
+  color: var(--accent);
+}
+
+.preview-btn.primary:hover:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--accent);
+}
+
+.preview-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preview-dirty {
+  margin-left: 5px;
+  color: var(--accent);
+  font-size: 9px;
+  vertical-align: 1px;
+}
+
+.preview-saved {
+  flex: none;
+  color: var(--ok);
+  font-size: 11px;
+}
+
+.preview-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+  font-size: 11.5px;
+}
+
+.preview-bar-text {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.preview-bar[role="alert"] {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.preview-editor {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  resize: none;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.preview-editor:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---------- git staging and commit ---------- */
+.changes-group + .changes-group {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.changes-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 12px 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+  user-select: none;
+}
+
+.changes-group-count {
+  margin-left: 5px;
+  opacity: 0.75;
+}
+
+.changes-group-action {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.changes-group-action:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.changes-group-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.change-check {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.change-check:disabled {
+  cursor: default;
+}
+
+.change-check-none {
+  border: 1px dashed var(--border-strong);
+  border-radius: 3px;
+}
+
+.changes-error {
+  white-space: pre-wrap;
+}
+
+.changes-notice {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 11.5px;
+}
+
+.changes-commit {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.commit-input {
+  width: 100%;
+  min-height: 44px;
+  max-height: 110px;
+  padding: 6px 8px;
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.commit-input::placeholder {
+  color: var(--placeholder);
+}
+
+.changes-commit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.changes-commit-hint {
+  color: var(--text-dim);
+  font-size: 11px;
 }
 
 /* ---------- statusbar ---------- */
@@ -2190,7 +2451,6 @@ body.resizing-cols * {
   }
 }
 
-
 /* ---------- font presets ---------- */
 .font-setting {
   align-items: flex-start;
@@ -2222,4 +2482,83 @@ body.resizing-cols * {
 .pi-update-text,
 .count {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- pi configuration cards (settings) ---------- */
+.pi-config-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: right;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.pi-config-card {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.pi-config-card.failed {
+  border-color: var(--error);
+}
+
+.pi-config-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pi-config-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pi-config-state {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.pi-config-description {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.pi-config-lines {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.pi-config-lines code,
+.pi-config-lines .muted {
+  overflow-wrap: anywhere;
+}
+
+.pi-config-lines code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.pi-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pi-config-actions .btn {
+  font-size: 12px;
+  padding: 4px 10px;
 }

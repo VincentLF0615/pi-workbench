@@ -6,7 +6,9 @@ pub mod files;
 pub mod git;
 pub mod launch;
 mod model_options;
+pub mod pi_config;
 pub mod pi_updates;
+pub mod pty;
 pub mod search;
 pub mod session;
 pub mod sessions;
@@ -22,6 +24,7 @@ use tauri::{Emitter, Manager};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = Arc::new(SessionState::default());
+    let terminals = Arc::new(pty::TerminalState::default());
     let startup = Arc::new(StartupState::default());
 
     // What this launch was asked to open: a positional directory, a
@@ -49,6 +52,7 @@ pub fn run() {
             }
         }))
         .manage(Arc::clone(&state))
+        .manage(Arc::clone(&terminals))
         .manage(Arc::clone(&startup))
         .setup(|app| {
             pi_updates::initialize(app.handle().clone());
@@ -103,9 +107,22 @@ pub fn run() {
             commands::debug_log,
             commands::git_status,
             commands::git_diff,
+            commands::git_stage,
+            commands::git_unstage,
+            commands::git_commit,
+            commands::git_apply_patch,
+            commands::git_branches,
+            commands::git_checkout,
+            commands::git_create_branch,
+            commands::pty_open,
+            commands::pty_write,
+            commands::pty_resize,
+            commands::pty_close,
             commands::list_files,
             commands::read_text_file,
+            commands::write_text_file,
             commands::file_language,
+            commands::read_pi_config,
             commands::session_logs,
             commands::answer_ui,
             startup::take_startup_intent,
@@ -123,14 +140,18 @@ pub fn run() {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<Arc<SessionState>>();
                 state.shutdown();
+                window.state::<Arc<pty::TerminalState>>().shutdown();
             }
         })
+        // The one `expect` left in non-test code: it runs before any window
+        // exists, so a failed build has no UI to report to and cannot degrade.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
             // Tray Quit and OS shutdown must release Pi even with no visible window.
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<Arc<SessionState>>().shutdown();
+                app.state::<Arc<pty::TerminalState>>().shutdown();
             }
         });
 }

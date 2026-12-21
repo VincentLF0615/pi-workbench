@@ -62,6 +62,8 @@ try {
             }
         }
         'app' { Import-BuildEnvironment; Invoke-Npm -Command @('run','tauri','dev') }
+        # Compile on another machine: tools/remote-build.mjs --host user@box [--verify]
+        'remote' { & node (Join-Path $PSScriptRoot 'remote-build.mjs') @rest; if ($LASTEXITCODE -ne 0) { throw "remote build failed ($LASTEXITCODE)" } }
         default { throw "Unknown task: $task" }
     }
 } finally { Pop-Location }

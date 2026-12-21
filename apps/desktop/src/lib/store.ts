@@ -26,6 +26,7 @@ import type {
   SessionFileInfo,
   SessionInfo,
   SessionSnapshot,
+  SessionStats,
   ImageContent,
   Draft,
   UiRequest,
@@ -42,6 +43,7 @@ export interface SessionRuntime {
   transcript: TranscriptItem[];
   state: PiState | null;
   stats: ReturnType<typeof normalizeStats> | null;
+  sessionStats: SessionStats | null;
   draft: Draft;
   uiRequests: UiRequest[];
   busy: boolean;
@@ -99,13 +101,31 @@ export interface UseSessionsResult {
   send: (text: string, images?: ImageContent[]) => Promise<void>;
   steer: (text: string, images?: ImageContent[]) => Promise<void>;
   followUp: (text: string, images?: ImageContent[]) => Promise<void>;
+  steerTo: (id: string, text: string, images?: ImageContent[]) => Promise<void>;
+  followUpTo: (
+    id: string,
+    text: string,
+    images?: ImageContent[],
+  ) => Promise<void>;
   setDraft: (id: string, draft: Draft) => void;
   abort: () => Promise<void>;
+  abortTo: (id: string) => Promise<void>;
   answerUi: (
     requestId: string,
     reply: { kind: "value" | "confirmed" | "cancelled"; value?: string },
   ) => Promise<void>;
+  answerUiTo: (
+    id: string,
+    requestId: string,
+    reply: { kind: "value" | "confirmed" | "cancelled"; value?: string },
+  ) => Promise<void>;
   configureModel: (
+    provider: string,
+    modelId: string,
+    thinkingLevel: string,
+  ) => Promise<void>;
+  configureModelTo: (
+    id: string,
     provider: string,
     modelId: string,
     thinkingLevel: string,
@@ -115,7 +135,13 @@ export interface UseSessionsResult {
   refreshState: () => Promise<void>;
   dismissToast: (id: number) => void;
   navigate: (entryId: string, editorText: string | null) => Promise<void>;
+  navigateTo: (
+    id: string,
+    entryId: string,
+    editorText: string | null,
+  ) => Promise<void>;
   fork: (entryId: string) => Promise<string | null>;
+  forkTo: (id: string, entryId: string) => Promise<string | null>;
   clone: () => Promise<void>;
   deleteSession: (sessionPath: string) => Promise<void>;
   switchTo: (sessionPath: string) => Promise<void>;
@@ -136,6 +162,7 @@ export function emptyRuntime(info: SessionInfo): SessionRuntime {
     transcript: [],
     state: null,
     stats: null,
+    sessionStats: null,
     draft: { text: "", images: [] },
     uiRequests: [],
     busy: false,
@@ -241,6 +268,7 @@ export function applySnapshot(
     transcript: fromHistory(snapshot.messages),
     state: snapshot.state,
     stats: normalizeStats(snapshot.stats),
+    sessionStats: snapshot.stats,
     busy: !!(snapshot.state.isStreaming || snapshot.state.isCompacting),
     queues: same ? (previous?.queues ?? null) : null,
     stopping: same ? (previous?.stopping ?? false) : false,
@@ -278,6 +306,7 @@ export function useSessions(): UseSessionsResult {
   const [error, setError] = useState<string | null>(null);
   const toastSeq = useRef(0);
   const sessionsRef = useRef<SessionRuntime[]>([]);
+  const projectsRef = useRef<ProjectSummary[]>([]);
   const stoppingRef = useRef(new Set<string>());
   const turnFailures = useRef(new Map<string, boolean>());
   /** One spawn per session file, even when a row is clicked repeatedly. */
@@ -285,6 +314,7 @@ export function useSessions(): UseSessionsResult {
   /** Placeholder tabs the user closed before their snapshot arrived. */
   const cancelledOpens = useRef(new Set<string>());
   sessionsRef.current = sessions;
+  projectsRef.current = projects;
 
   const patch = useCallback(
     (
@@ -354,7 +384,12 @@ export function useSessions(): UseSessionsResult {
         const paths = current.openSessions.filter(
           (path) => path !== oldPath && path !== snapshot.info.sessionPath,
         );
-        if (snapshot.info.sessionPath) paths.push(snapshot.info.sessionPath);
+        if (
+          snapshot.info.sessionPath &&
+          projectDirFor(snapshot.info.sessionPath, projectsRef.current)
+        ) {
+          paths.push(snapshot.info.sessionPath);
+        }
         return {
           ...current,
           lastProject: snapshot.info.projectDir,
@@ -738,6 +773,7 @@ export function useSessions(): UseSessionsResult {
                     ...runtime,
                     state,
                     stats: normalizeStats(stats),
+                    sessionStats: stats,
                     info: {
                       ...runtime.info,
                       sessionPath:
@@ -746,6 +782,17 @@ export function useSessions(): UseSessionsResult {
                   },
             );
             setProjects(groups);
+            setSettings((current) =>
+              current
+                ? {
+                    ...current,
+                    openSessions: persistedOpenSessions(
+                      sessionsRef.current,
+                      groups,
+                    ),
+                  }
+                : current,
+            );
           })
           .catch((cause) =>
             console.error("Unable to refresh settled session", cause),
@@ -998,68 +1045,89 @@ export function useSessions(): UseSessionsResult {
     [activeId, sendTo],
   );
 
+  const steerTo = useCallback(
+    async (id: string, text: string, images: ImageContent[] = []) => {
+      if (!text.trim() && images.length === 0) return;
+      await api.steer(id, text, images);
+    },
+    [],
+  );
+
+  const followUpTo = useCallback(
+    async (id: string, text: string, images: ImageContent[] = []) => {
+      if (!text.trim() && images.length === 0) return;
+      await api.followUp(id, text, images);
+    },
+    [],
+  );
+
   const steer = useCallback(
     async (text: string, images: ImageContent[] = []) => {
-      if (!activeId || (!text.trim() && images.length === 0)) return;
-      await api.steer(activeId, text, images);
+      if (!activeId) return;
+      await steerTo(activeId, text, images);
     },
-    [activeId],
+    [activeId, steerTo],
   );
 
   const followUp = useCallback(
     async (text: string, images: ImageContent[] = []) => {
-      if (!activeId || (!text.trim() && images.length === 0)) return;
-      await api.followUp(activeId, text, images);
+      if (!activeId) return;
+      await followUpTo(activeId, text, images);
     },
-    [activeId],
+    [activeId, followUpTo],
+  );
+
+  const abortTo = useCallback(
+    async (id: string) => {
+      if (!id) return;
+      const current = sessionsRef.current.find(
+        (runtime) => runtime.info.id === id,
+      );
+      if (current?.stopping || stoppingRef.current.has(id)) return;
+      stoppingRef.current.add(id);
+      setError(null);
+      patch(id, (runtime) => ({ ...runtime, stopping: true }));
+      try {
+        const result = await api.abort(id);
+        const recovered = [...result.steering, ...result.followUp]
+          .filter((text) => text.trim())
+          .join("\n\n");
+        patch(id, (runtime) => ({
+          ...runtime,
+          queues: { steering: [], followUp: [] },
+          draft: recovered
+            ? {
+                ...runtime.draft,
+                text: runtime.draft.text
+                  ? `${recovered}\n\n${runtime.draft.text}`
+                  : recovered,
+              }
+            : runtime.draft,
+          state: runtime.state
+            ? { ...runtime.state, pendingMessageCount: 0 }
+            : runtime.state,
+        }));
+        if (result.abortError) setError(result.abortError);
+      } catch (cause) {
+        setError(String(cause));
+      } finally {
+        stoppingRef.current.delete(id);
+        patch(id, (runtime) => ({ ...runtime, stopping: false }));
+      }
+    },
+    [patch],
   );
 
   const abort = useCallback(async () => {
-    const id = activeId;
-    if (!id) return;
-    const current = sessionsRef.current.find(
-      (runtime) => runtime.info.id === id,
-    );
-    if (current?.stopping || stoppingRef.current.has(id)) return;
-    stoppingRef.current.add(id);
-    setError(null);
-    patch(id, (runtime) => ({ ...runtime, stopping: true }));
-    try {
-      const result = await api.abort(id);
-      const recovered = [...result.steering, ...result.followUp]
-        .filter((text) => text.trim())
-        .join("\n\n");
-      patch(id, (runtime) => ({
-        ...runtime,
-        queues: { steering: [], followUp: [] },
-        draft: recovered
-          ? {
-              ...runtime.draft,
-              text: runtime.draft.text
-                ? `${recovered}\n\n${runtime.draft.text}`
-                : recovered,
-            }
-          : runtime.draft,
-        state: runtime.state
-          ? { ...runtime.state, pendingMessageCount: 0 }
-          : runtime.state,
-      }));
-      if (result.abortError) setError(result.abortError);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      stoppingRef.current.delete(id);
-      patch(id, (runtime) => ({ ...runtime, stopping: false }));
-    }
-  }, [activeId, patch]);
+    if (activeId) await abortTo(activeId);
+  }, [activeId, abortTo]);
 
-  const answerUi = useCallback(
+  const answerUiTo = useCallback(
     async (
+      id: string,
       requestId: string,
       reply: { kind: "value" | "confirmed" | "cancelled"; value?: string },
     ) => {
-      const id = activeId;
-      if (!id) return;
       const payload: UiReply =
         reply.kind === "cancelled"
           ? { kind: "cancelled", requestId }
@@ -1074,13 +1142,26 @@ export function useSessions(): UseSessionsResult {
         ),
       }));
     },
-    [activeId, patch],
+    [patch],
   );
 
-  const configureModel = useCallback(
-    async (provider: string, modelId: string, thinkingLevel: string) => {
-      const id = activeId;
-      if (!id) return;
+  const answerUi = useCallback(
+    async (
+      requestId: string,
+      reply: { kind: "value" | "confirmed" | "cancelled"; value?: string },
+    ) => {
+      if (activeId) await answerUiTo(activeId, requestId, reply);
+    },
+    [activeId, answerUiTo],
+  );
+
+  const configureModelTo = useCallback(
+    async (
+      id: string,
+      provider: string,
+      modelId: string,
+      thinkingLevel: string,
+    ) => {
       try {
         const state = await api.configureModel(
           id,
@@ -1100,7 +1181,15 @@ export function useSessions(): UseSessionsResult {
         throw cause;
       }
     },
-    [activeId, patch],
+    [patch],
+  );
+
+  const configureModel = useCallback(
+    async (provider: string, modelId: string, thinkingLevel: string) => {
+      if (activeId)
+        await configureModelTo(activeId, provider, modelId, thinkingLevel);
+    },
+    [activeId, configureModelTo],
   );
 
   const compact = useCallback(async () => {
@@ -1137,6 +1226,7 @@ export function useSessions(): UseSessionsResult {
       ...runtime,
       state,
       stats: normalizeStats(stats),
+      sessionStats: stats,
     }));
   }, [activeId, patch]);
 
@@ -1150,8 +1240,8 @@ export function useSessions(): UseSessionsResult {
   }, []);
 
   const branch = useCallback(
-    async (entryId?: string): Promise<string | null> => {
-      const id = activeId;
+    async (entryId?: string, sessionId?: string): Promise<string | null> => {
+      const id = sessionId ?? activeId;
       if (!id) return null;
       patch(id, (runtime) => ({ ...runtime, busy: true }));
       try {
@@ -1184,9 +1274,8 @@ export function useSessions(): UseSessionsResult {
     },
     [activeId, adopt, patch],
   );
-  const navigate = useCallback(
-    async (entryId: string, editorText: string | null) => {
-      const id = activeId;
+  const navigateTo = useCallback(
+    async (id: string, entryId: string, editorText: string | null) => {
       if (!id) return;
       setError(null);
       patch(id, (runtime) => ({ ...runtime, busy: true }));
@@ -1205,7 +1294,17 @@ export function useSessions(): UseSessionsResult {
         patch(id, (runtime) => ({ ...runtime, busy: false }));
       }
     },
-    [activeId, adopt, patch],
+    [adopt, patch],
+  );
+  const navigate = useCallback(
+    async (entryId: string, editorText: string | null) => {
+      if (activeId) await navigateTo(activeId, entryId, editorText);
+    },
+    [activeId, navigateTo],
+  );
+  const forkTo = useCallback(
+    (id: string, entryId: string) => branch(entryId, id),
+    [branch],
   );
   const fork = useCallback((entryId: string) => branch(entryId), [branch]);
   const clone = useCallback(async () => {
@@ -1327,6 +1426,25 @@ export function useSessions(): UseSessionsResult {
     else root.style.removeProperty("--sans");
   }, [settings]);
 
+  // Drop saved session paths that are no longer on disk. Pi only writes the
+  // jsonl after the first message, and older builds remembered those planned
+  // paths anyway.
+  useEffect(() => {
+    if (loading || !settings) return;
+    const kept = settings.openSessions.filter(
+      (path) => projectDirFor(path, projects) !== null,
+    );
+    if (
+      kept.length === settings.openSessions.length &&
+      kept.every((path, index) => path === settings.openSessions[index])
+    ) {
+      return;
+    }
+    setSettings((current) =>
+      current ? { ...current, openSessions: kept } : current,
+    );
+  }, [loading, projects, settings]);
+
   // Restore the last workspace, or open what this launch was asked to open.
   //
   // Order matters: an explicit command line (or a second launch forwarded by
@@ -1349,13 +1467,15 @@ export function useSessions(): UseSessionsResult {
 
       // Nothing asked for: reopen the sessions saved last time.
       const saved = settings.openSessions;
-      if (saved.length === 0) {
-        if (settings.lastProject) await openProject(settings.lastProject);
-        return;
-      }
+      let restored = 0;
       for (const path of saved) {
         const dir = projectDirFor(path, projects);
-        if (dir) await openProject(dir, path);
+        if (!dir) continue;
+        await openProject(dir, path);
+        restored += 1;
+      }
+      if (restored === 0 && settings.lastProject) {
+        await openProject(settings.lastProject);
       }
     })();
   }, [settings, projects, openProject, loading]);
@@ -1381,16 +1501,23 @@ export function useSessions(): UseSessionsResult {
     send,
     steer,
     followUp,
+    steerTo,
+    followUpTo,
     setDraft,
     abort,
+    abortTo,
     answerUi,
+    answerUiTo,
     configureModel,
+    configureModelTo,
     compact,
     rename,
     refreshState,
     dismissToast,
     navigate,
+    navigateTo,
     fork,
+    forkTo,
     clone,
     deleteSession,
     switchTo,
@@ -1438,6 +1565,19 @@ export function projectDirFor(
     }
   }
   return null;
+}
+
+function persistedOpenSessions(
+  sessions: SessionRuntime[],
+  groups: ProjectSummary[],
+): string[] {
+  const paths: string[] = [];
+  for (const runtime of sessions) {
+    const path = runtime.info.sessionPath;
+    if (!path || projectDirFor(path, groups) === null) continue;
+    if (!paths.includes(path)) paths.push(path);
+  }
+  return paths;
 }
 
 // Referenced so unused imports stay meaningful for readers of this module.

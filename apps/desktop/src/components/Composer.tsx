@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import {
+  activeFileMention,
+  applyFileMention,
+  filterMentionCandidates,
+  flattenMentionCandidates,
+  formatMentionInsert,
+  type MentionCandidate,
+} from "../lib/fileMention";
 import { readImage, validateImages } from "../lib/images";
 import type {
   Draft,
+  FileNode,
   ImageContent,
   PiModel,
   PiQueues,
@@ -12,6 +21,7 @@ import { IconImage, IconSend, IconSlash, IconStop } from "./Icons";
 
 export function Composer({
   sessionId,
+  projectDir = null,
   busy,
   disabled = false,
   model,
@@ -28,6 +38,7 @@ export function Composer({
   onAbort,
 }: {
   sessionId: string | null;
+  projectDir?: string | null;
   busy: boolean;
   disabled?: boolean;
   model?: PiModel | null;
@@ -51,7 +62,69 @@ export function Composer({
   const draftRef = useRef(draft);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mentionCache = useRef<{
+    dir: string;
+    items: MentionCandidate[];
+  } | null>(null);
+  const [caret, setCaret] = useState(draft.text.length);
+  const [mentionItems, setMentionItems] = useState<MentionCandidate[]>([]);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState(false);
   draftRef.current = draft;
+
+  const mention = mentionClosed ? null : activeFileMention(draft.text, caret);
+  const mentionOpen = Boolean(projectDir && mention && mentionItems.length);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mention?.start, mention?.query, projectDir]);
+
+  useEffect(() => {
+    if (!projectDir || !mention) {
+      setMentionItems([]);
+      return;
+    }
+    let alive = true;
+    const load = async () => {
+      if (mentionCache.current?.dir !== projectDir) {
+        const nodes = (await api.listFiles(projectDir, null, 6)) as FileNode[];
+        mentionCache.current = {
+          dir: projectDir,
+          items: flattenMentionCandidates(nodes, projectDir),
+        };
+      }
+      if (!alive || !mentionCache.current) return;
+      setMentionItems(
+        filterMentionCandidates(mentionCache.current.items, mention.query),
+      );
+    };
+    void load().catch(() => {
+      if (alive) setMentionItems([]);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [projectDir, mention?.query, mention?.start]);
+
+  const pickMention = (candidate: MentionCandidate) => {
+    if (!mention) return;
+    const inserted = applyFileMention(
+      draftRef.current.text,
+      mention,
+      formatMentionInsert(candidate.relative, candidate.isDir),
+      { trailingSpace: !candidate.isDir },
+    );
+    change({ ...draftRef.current, text: inserted.text });
+    setCaret(inserted.caret);
+    setMentionClosed(!candidate.isDir);
+    window.requestAnimationFrame(() => {
+      const field = textareaRef.current;
+      if (!field) return;
+      field.focus();
+      field.selectionStart = inserted.caret;
+      field.selectionEnd = inserted.caret;
+    });
+  };
 
   // Auto-grow the textarea smoothly with content up to 220px.
   useEffect(() => {
@@ -180,13 +253,25 @@ export function Composer({
             aria-label="消息"
             placeholder={
               sessionId
-                ? "输入消息，Enter 发送，Shift+Enter 换行（可粘贴或拖入图片）"
+                ? "输入消息，Enter 发送，Shift+Enter 换行；@ 可引用项目文件"
                 : "先打开一个会话"
             }
             value={draft.text}
             rows={2}
             disabled={inputDisabled}
-            onChange={(event) => change({ ...draft, text: event.target.value })}
+            onChange={(event) => {
+              setCaret(
+                event.target.selectionStart ?? event.target.value.length,
+              );
+              setMentionClosed(false);
+              change({ ...draft, text: event.target.value });
+            }}
+            onClick={(event) =>
+              setCaret(event.currentTarget.selectionStart ?? 0)
+            }
+            onKeyUp={(event) =>
+              setCaret(event.currentTarget.selectionStart ?? 0)
+            }
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files).filter(
                 (file) => file.type.startsWith("image/"),
@@ -197,6 +282,32 @@ export function Composer({
               }
             }}
             onKeyDown={(event) => {
+              if (mentionOpen && !event.nativeEvent.isComposing) {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setMentionIndex((index) => (index + 1) % mentionItems.length);
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setMentionIndex(
+                    (index) =>
+                      (index - 1 + mentionItems.length) % mentionItems.length,
+                  );
+                  return;
+                }
+                if (event.key === "Enter" || event.key === "Tab") {
+                  event.preventDefault();
+                  const picked = mentionItems[mentionIndex] ?? mentionItems[0];
+                  if (picked) pickMention(picked);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setMentionClosed(true);
+                  return;
+                }
+              }
               if (
                 event.key === "Enter" &&
                 !event.shiftKey &&
@@ -207,6 +318,31 @@ export function Composer({
               }
             }}
           />
+          {mentionOpen && (
+            <div
+              className="composer-mention"
+              role="listbox"
+              aria-label="项目文件"
+            >
+              {mentionItems.map((item, index) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  role="option"
+                  aria-selected={index === mentionIndex}
+                  className={`composer-mention-item ${index === mentionIndex ? "active" : ""}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickMention(item)}
+                >
+                  <span className="composer-mention-name">
+                    {item.relative.split("/").pop()}
+                    {item.isDir ? "/" : ""}
+                  </span>
+                  <span className="composer-mention-path">{item.relative}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="composer-bar">
           <div className="composer-bar-left">
@@ -356,10 +492,12 @@ export function ContextRing({
   percent,
   tokens,
   contextWindow,
+  onClick,
 }: {
   percent?: number | null;
   tokens?: number;
   contextWindow?: number;
+  onClick?: () => void;
 }) {
   const value = percent ?? 0;
   const radius = 9;
@@ -370,8 +508,8 @@ export function ContextRing({
       ? `上下文 ${tokens} / ${contextWindow}（${value}%）`
       : "上下文用量";
 
-  return (
-    <div className="context-ring" title={title}>
+  const body = (
+    <>
       <svg width="24" height="24" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r={radius} className="ring-bg" />
         <circle
@@ -384,6 +522,26 @@ export function ContextRing({
         />
       </svg>
       <span className="ring-label">{Math.round(value)}%</span>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className="context-ring"
+        title={title}
+        aria-label="查看用量拆解"
+        onClick={onClick}
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <div className="context-ring" title={title}>
+      {body}
     </div>
   );
 }

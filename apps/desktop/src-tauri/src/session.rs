@@ -115,7 +115,10 @@ impl SessionState {
         session_path: Option<PathBuf>,
         executable: Option<PathBuf>,
     ) -> Result<String, String> {
-        let _ownership = self.ownership.read().unwrap();
+        let _ownership = self
+            .ownership
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.open_owned(app, project_dir, session_path, executable)
     }
 
@@ -129,7 +132,10 @@ impl SessionState {
         session_path: Option<PathBuf>,
         executable: Option<PathBuf>,
     ) -> Result<SessionSnapshot, String> {
-        let _ownership = self.ownership.read().unwrap();
+        let _ownership = self
+            .ownership
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.open_owned_snapshot(app, project_dir, session_path, executable)
     }
 
@@ -153,7 +159,10 @@ impl SessionState {
     ) -> Result<SessionSnapshot, String> {
         let key = session_path.as_deref().map(path_key);
         if let Some(key) = &key {
-            let mut registry = self.inner.lock().unwrap();
+            let mut registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if let Some(id) = registry.paths.get(key).cloned() {
                     if registry
@@ -171,12 +180,19 @@ impl SessionState {
                 if registry.opening.insert(key.clone()) {
                     break;
                 }
-                registry = self.opened.wait(registry).unwrap();
+                registry = self
+                    .opened
+                    .wait(registry)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         }
         let result = self.open_inner(app, project_dir, session_path, executable);
         if let Some(key) = key {
-            self.inner.lock().unwrap().opening.remove(&key);
+            self.inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .opening
+                .remove(&key);
             self.opened.notify_all();
         }
         result
@@ -196,7 +212,10 @@ impl SessionState {
         let client = Arc::new(PiClient::spawn(options).map_err(|e| e.to_string())?);
         let events = client.subscribe();
         let info = {
-            let mut registry = self.inner.lock().unwrap();
+            let mut registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             registry.next_id += 1;
             let id = format!("s{}", registry.next_id);
             let handle = SessionHandle {
@@ -230,7 +249,7 @@ impl SessionState {
     fn client(&self, id: &str) -> Result<Arc<PiClient>, String> {
         self.inner
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sessions
             .get(id)
             .map(|h| Arc::clone(&h.client))
@@ -249,7 +268,7 @@ impl SessionState {
     fn operation(&self, id: &str) -> Result<Arc<Mutex<()>>, String> {
         self.inner
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sessions
             .get(id)
             .map(|h| Arc::clone(&h.operation))
@@ -271,7 +290,7 @@ impl SessionState {
     pub fn info(&self) -> Vec<SessionInfo> {
         self.inner
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sessions
             .values()
             .map(SessionHandle::info)
@@ -280,13 +299,18 @@ impl SessionState {
 
     pub fn has_writer(&self, path: &Path) -> bool {
         let key = path_key(path);
-        self.inner.lock().unwrap().sessions.values().any(|handle| {
-            !handle.client.has_exited()
-                && handle
-                    .session_path
-                    .as_deref()
-                    .is_some_and(|p| path_key(p) == key)
-        })
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions
+            .values()
+            .any(|handle| {
+                !handle.client.has_exited()
+                    && handle
+                        .session_path
+                        .as_deref()
+                        .is_some_and(|p| path_key(p) == key)
+            })
     }
 
     fn sync_info(
@@ -295,7 +319,10 @@ impl SessionState {
         client: &Arc<PiClient>,
         state: &Value,
     ) -> Result<SessionInfo, String> {
-        let mut registry = self.inner.lock().unwrap();
+        let mut registry = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = state
             .get("sessionFile")
             .and_then(Value::as_str)
@@ -361,7 +388,10 @@ impl SessionState {
             return Err(error.to_string());
         }
         {
-            let mut registry = self.inner.lock().unwrap();
+            let mut registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if registry
                 .sessions
                 .get(id)
@@ -375,12 +405,24 @@ impl SessionState {
     }
 
     pub fn record_error(&self, id: &str, message: String) {
-        if let Some(handle) = self.inner.lock().unwrap().sessions.get_mut(id) {
+        if let Some(handle) = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions
+            .get_mut(id)
+        {
             handle.last_error = Some(message);
         }
     }
     pub fn set_label(&self, id: &str, label: String) {
-        if let Some(handle) = self.inner.lock().unwrap().sessions.get_mut(id) {
+        if let Some(handle) = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions
+            .get_mut(id)
+        {
             handle.label = label;
         }
     }
@@ -396,7 +438,10 @@ impl SessionState {
 
     pub fn shutdown(&self) {
         let handles = {
-            let mut registry = self.inner.lock().unwrap();
+            let mut registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             registry.paths.clear();
             std::mem::take(&mut registry.sessions)
                 .into_values()
@@ -420,9 +465,15 @@ impl SessionState {
         path: &Path,
         new: bool,
     ) -> Result<SessionSnapshot, String> {
-        let _ownership = self.ownership.write().unwrap();
+        let _ownership = self
+            .ownership
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !new {
-            let registry = self.inner.lock().unwrap();
+            let registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(owner) = registry.paths.get(&path_key(path)).cloned()
                 && owner != id
             {
@@ -455,7 +506,10 @@ impl SessionState {
         id: &str,
         entry: Option<&str>,
     ) -> Result<BranchResult, String> {
-        let _ownership = self.ownership.write().unwrap();
+        let _ownership = self
+            .ownership
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let operation = self.operation(id)?;
         let _guard = operation
             .try_lock()
@@ -495,16 +549,15 @@ impl SessionState {
             .map(PathBuf::from);
         // Pi deliberately does not write a branch containing only metadata.
         // Persist that exact RPC entry snapshot before switching away from it.
-        let saved = branch_path
-            .as_deref()
-            .map(|path| {
-                if path.exists() {
-                    Ok(())
-                } else {
-                    persist_empty_branch(&client, &original_path, path, after.as_ref().unwrap())
-                }
-            })
-            .transpose();
+        // A branch path only exists when the state read succeeded, so the
+        // `Err` arm is unreachable; it reports instead of skipping the save.
+        let saved = match (branch_path.as_deref(), after.as_ref()) {
+            (Some(path), Ok(state)) if !path.exists() => {
+                persist_empty_branch(&client, &original_path, path, state)
+            }
+            (Some(_), Err(error)) => Err(error.clone()),
+            _ => Ok(()),
+        };
         let restored = client.switch_session(&original_path).and_then(|result| {
             if result["cancelled"].as_bool() == Some(true) {
                 return Err(pi_rpc::Error::Protocol("恢复原会话被取消".into()));
@@ -537,7 +590,7 @@ impl SessionState {
         let executable = self
             .inner
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sessions
             .get(id)
             .and_then(|h| h.launch.executable.clone());
@@ -564,7 +617,10 @@ impl SessionState {
         path: &Path,
     ) -> Result<(), String> {
         let (old, project, launch) = {
-            let registry = self.inner.lock().unwrap();
+            let registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let handle = registry.sessions.get(id).ok_or("会话已关闭")?;
             (
                 Arc::clone(&handle.client),
@@ -585,7 +641,10 @@ impl SessionState {
         })?);
         let events = client.subscribe();
         let info = {
-            let mut registry = self.inner.lock().unwrap();
+            let mut registry = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let handle = registry.sessions.get_mut(id).ok_or("会话已关闭")?;
             handle.client = client;
             handle.generation += 1;

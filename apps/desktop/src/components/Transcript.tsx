@@ -450,19 +450,21 @@ export function Transcript({
 
   if (opening) {
     return (
-      <div
-        className="transcript opening"
-        aria-busy="true"
-        aria-label="正在打开会话"
-      >
-        <div className="opening-card">
-          <span className="opening-spinner" aria-hidden="true" />
-          <div className="opening-lines">
-            <span className="opening-bar wide" />
-            <span className="opening-bar" />
-            <span className="opening-bar short" />
+      <div ref={shellRef} className="transcript-shell">
+        <div
+          className="transcript opening"
+          aria-busy="true"
+          aria-label="正在打开会话"
+        >
+          <div className="opening-card">
+            <span className="opening-spinner" aria-hidden="true" />
+            <div className="opening-lines">
+              <span className="opening-bar wide" />
+              <span className="opening-bar" />
+              <span className="opening-bar short" />
+            </div>
+            <p className="opening-text">正在打开会话…</p>
           </div>
-          <p className="opening-text">正在打开会话…</p>
         </div>
       </div>
     );
@@ -470,14 +472,16 @@ export function Transcript({
 
   if (empty) {
     return (
-      <div ref={scrollRef} className="transcript empty">
-        <div className="empty-card">
-          <h2>开始对话</h2>
-          <p>选择左侧的项目或会话开始；也可以直接在下方输入。</p>
-          <p className="muted">
-            运行中：Enter 追加指令，「稍后跟进」等当前任务结束；Esc
-            停止并取回排队文字。
-          </p>
+      <div ref={shellRef} className="transcript-shell">
+        <div ref={scrollRef} className="transcript empty">
+          <div className="empty-card">
+            <h2>开始对话</h2>
+            <p>选择左侧的项目或会话开始；也可以直接在下方输入。</p>
+            <p className="muted">
+              运行中：Enter 追加指令，「稍后跟进」等当前任务结束；Esc
+              停止并取回排队文字。
+            </p>
+          </div>
         </div>
       </div>
     );

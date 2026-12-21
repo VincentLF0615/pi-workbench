@@ -12,6 +12,8 @@ import type {
   GitFile,
   GitStatus,
   PiBatch,
+  PiConfigFile,
+  PiConfigKind,
   PiInstall,
   PiUpdateStatus,
   PiMessage,
@@ -35,6 +37,8 @@ export type {
   GitFile,
   GitStatus,
   PiBatch,
+  PiConfigFile,
+  PiConfigKind,
   PiInstall,
   PiUpdateStatus,
   ProjectGroupInfo,
@@ -175,6 +179,34 @@ export const api = {
       path: path ?? null,
       staged: staged ?? false,
     }),
+  gitStage: (projectDir: string, paths: string[]) =>
+    call<void>("git_stage", { projectDir, paths }),
+  gitUnstage: (projectDir: string, paths: string[]) =>
+    call<void>("git_unstage", { projectDir, paths }),
+  gitCommit: (projectDir: string, message: string) =>
+    call<void>("git_commit", { projectDir, message }),
+  gitApplyPatch: (projectDir: string, patch: string, reverse?: boolean) =>
+    call<void>("git_apply_patch", {
+      projectDir,
+      patch,
+      reverse: reverse ?? false,
+    }),
+  gitBranches: (projectDir: string) =>
+    call<string[]>("git_branches", { projectDir }),
+  gitCheckout: (projectDir: string, name: string) =>
+    call<void>("git_checkout", { projectDir, name }),
+  gitCreateBranch: (projectDir: string, name: string) =>
+    call<void>("git_create_branch", { projectDir, name }),
+  ptyOpen: (cwd: string, cols?: number, rows?: number) =>
+    call<{ id: string; cwd: string; shell: string }>("pty_open", {
+      cwd,
+      cols: cols ?? 80,
+      rows: rows ?? 24,
+    }),
+  ptyWrite: (id: string, data: string) => call<void>("pty_write", { id, data }),
+  ptyResize: (id: string, cols: number, rows: number) =>
+    call<void>("pty_resize", { id, cols, rows }),
+  ptyClose: (id: string) => call<void>("pty_close", { id }),
   listFiles: (projectDir: string, relative?: string | null, depth?: number) =>
     call<FileNode[]>("list_files", {
       projectDir,
@@ -183,7 +215,19 @@ export const api = {
     }),
   readTextFile: (path: string, maxBytes?: number) =>
     call<TextFile>("read_text_file", { path, maxBytes: maxBytes ?? null }),
+  /** Save a previewed file; refused when it changed on disk since `ifMatches`. */
+  writeTextFile: (path: string, content: string, ifMatches?: string) =>
+    call<void>("write_text_file", {
+      path,
+      content,
+      ifMatches: ifMatches ?? null,
+    }),
   fileLanguage: (path: string) => call<string>("file_language", { path }),
+  readPiConfig: (kind: PiConfigKind, projectDir?: string | null) =>
+    call<PiConfigFile>("read_pi_config", {
+      kind,
+      projectDir: projectDir ?? null,
+    }),
   sessionLogs: (sessionId: string) =>
     call<{ lines: string[] }>("session_logs", { sessionId }),
   takeStartupIntent: () => call<StartupIntent | null>("take_startup_intent"),
@@ -249,4 +293,33 @@ export function onSessionOpened(
   handler: (info: SessionInfo) => void,
 ): UnlistenFn {
   return subscribe("pi://session-opened", handler);
+}
+
+export function onPtyData(
+  handler: (payload: { id: string; data: string }) => void,
+): UnlistenFn {
+  return subscribe("pty://data", handler);
+}
+
+export function onPtyExit(
+  handler: (payload: { id: string }) => void,
+): UnlistenFn {
+  return subscribe("pty://exit", handler);
+}
+
+/** Subscribe before the PTY starts so the shell's first prompt is not lost. */
+export async function onPtyDataReady(
+  handler: (payload: { id: string; data: string }) => void,
+): Promise<UnlistenFn> {
+  return listen<{ id: string; data: string }>("pty://data", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function onPtyExitReady(
+  handler: (payload: { id: string }) => void,
+): Promise<UnlistenFn> {
+  return listen<{ id: string }>("pty://exit", (event) => {
+    handler(event.payload);
+  });
 }

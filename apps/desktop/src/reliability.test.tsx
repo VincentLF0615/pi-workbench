@@ -26,6 +26,8 @@ import contracts from "../../../fixtures/contracts/ui-replies.json";
 
 const dialogMocks = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: dialogMocks.open }));
+const appMocks = vi.hoisted(() => ({ getVersion: vi.fn() }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: appMocks.getVersion }));
 const externalMocks = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("./lib/external", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./lib/external")>();
@@ -75,6 +77,19 @@ const mocks = vi.hoisted(() => ({
     fileLanguage: vi.fn(),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
+    gitStage: vi.fn(),
+    gitUnstage: vi.fn(),
+    gitCommit: vi.fn(),
+    gitApplyPatch: vi.fn(),
+    gitBranches: vi.fn(),
+    gitCheckout: vi.fn(),
+    gitCreateBranch: vi.fn(),
+    ptyOpen: vi.fn(),
+    ptyWrite: vi.fn(),
+    ptyResize: vi.fn(),
+    ptyClose: vi.fn(),
+    writeTextFile: vi.fn(),
+    readPiConfig: vi.fn(),
     getSessionSnapshot: vi.fn(),
     sendPrompt: vi.fn(),
     steer: vi.fn(),
@@ -85,6 +100,26 @@ const mocks = vi.hoisted(() => ({
     setSessionName: vi.fn(),
     deleteSession: vi.fn(),
     abort: vi.fn(),
+  },
+}));
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    loadAddon() {}
+    open() {}
+    write() {}
+    writeln() {}
+    focus() {}
+    dispose() {}
+    onData() {
+      return { dispose() {} };
+    }
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {}
   },
 }));
 vi.mock("./lib/api", () => ({
@@ -107,6 +142,10 @@ vi.mock("./lib/api", () => ({
   },
   onOpenRequest: () => () => {},
   onPiUpdated: () => () => {},
+  onPtyData: () => () => {},
+  onPtyExit: () => () => {},
+  onPtyDataReady: async () => () => {},
+  onPtyExitReady: async () => () => {},
   onPiUpdateStatus: (
     handler: (status: import("./lib/types").PiUpdateStatus) => void,
   ) => {
@@ -120,13 +159,30 @@ import App from "./App";
 import { Composer, ExtensionDialogs } from "./components/Composer";
 import { extractTurns, Transcript } from "./components/Transcript";
 import { Markdown, ThinkingBlockView } from "./components/Markdown";
-import { ChangesPanel, PreviewPane } from "./components/Dock";
-import { FONT_PRESETS, SettingsDialog } from "./components/Panels";
+import {
+  ChangesPanel,
+  Dock,
+  PreviewPane,
+  describeGitError,
+} from "./components/Dock";
+import {
+  FONT_PRESETS,
+  PiConfigCards,
+  SettingsDialog,
+  summarizePiConfig,
+} from "./components/Panels";
 import { projectLabel } from "./components/Sidebar";
 import { applyEvent, deriveSessionTitle } from "./lib/transcript";
 import { sessionPathKey, tabTitle, useSessions } from "./lib/store";
 import { normalizeStats } from "./lib/stats";
 import { validateImages, MAX_IMAGE_BYTES } from "./lib/images";
+import {
+  activeFileMention,
+  applyFileMention,
+  filterMentionCandidates,
+  formatMentionInsert,
+} from "./lib/fileMention";
+import { parseDiffHunks } from "./lib/diffHunks";
 
 const base: SessionSnapshot = {
   info: {
@@ -243,6 +299,29 @@ beforeEach(() => {
     error: null,
   });
   mocks.api.gitDiff.mockResolvedValue("");
+  mocks.api.gitStage.mockResolvedValue(undefined);
+  mocks.api.gitUnstage.mockResolvedValue(undefined);
+  mocks.api.gitCommit.mockResolvedValue(undefined);
+  mocks.api.gitApplyPatch.mockResolvedValue(undefined);
+  mocks.api.gitBranches.mockResolvedValue(["main"]);
+  mocks.api.gitCheckout.mockResolvedValue(undefined);
+  mocks.api.gitCreateBranch.mockResolvedValue(undefined);
+  mocks.api.ptyOpen.mockResolvedValue({
+    id: "t1",
+    cwd: "C:/project",
+    shell: "pwsh.exe",
+  });
+  mocks.api.ptyWrite.mockResolvedValue(undefined);
+  mocks.api.ptyResize.mockResolvedValue(undefined);
+  mocks.api.ptyClose.mockResolvedValue(undefined);
+  mocks.api.writeTextFile.mockResolvedValue(undefined);
+  mocks.api.readPiConfig.mockImplementation(async (kind: string) => ({
+    kind,
+    path: `C:/Users/u/.pi/agent/${kind}.json`,
+    exists: false,
+    value: null,
+  }));
+  appMocks.getVersion.mockRejectedValue(new Error("not inside Tauri"));
   mocks.api.getSessionSnapshot.mockResolvedValue(base);
   mocks.api.sendPrompt.mockResolvedValue({});
   mocks.api.steer.mockResolvedValue({});
@@ -389,6 +468,27 @@ describe("sidebar history opens browser-style tabs", () => {
   }
 
   it("adds a tab beside the current session instead of replacing it", async () => {
+    mocks.api.listProjects.mockResolvedValue([
+      {
+        cwd: "C:/project",
+        sessions: [
+          {
+            path: base.info.sessionPath,
+            id: "h1",
+            preview: "原始会话",
+            messageCount: 1,
+            modifiedAt: Date.now(),
+          },
+          {
+            path: targetPath,
+            id: "h2",
+            preview: "历史目标",
+            messageCount: 2,
+            modifiedAt: Date.now(),
+          },
+        ],
+      },
+    ]);
     mocks.api.openSession
       .mockResolvedValueOnce(base)
       .mockResolvedValueOnce(target);
@@ -1519,6 +1619,32 @@ it("does not pull an unpinned reader to the bottom when items arrive", async () 
   expect(element.scrollTop).toBe(0);
 });
 
+it("reaps a leftover conversation when the next tab is empty", () => {
+  const leftoverHost = document.createElement("div");
+  leftoverHost.className = "body-main";
+  document.body.appendChild(leftoverHost);
+  const { rerender } = render(
+    <Transcript
+      key="filled"
+      sessionId="filled"
+      items={[{ kind: "user", id: "u1", text: "pong", images: 0 }]}
+      busy={false}
+    />,
+    { container: leftoverHost },
+  );
+  const leftover = document.createElement("div");
+  leftover.className = "transcript-shell";
+  leftover.textContent = "pong leftover";
+  leftoverHost.appendChild(leftover);
+  rerender(
+    <Transcript key="empty" sessionId="empty" items={[]} busy={false} />,
+  );
+  expect(leftoverHost.textContent).not.toContain("pong leftover");
+  expect(leftoverHost.querySelectorAll(".transcript-shell")).toHaveLength(1);
+  expect(screen.getByText("开始对话")).toBeTruthy();
+  leftoverHost.remove();
+});
+
 it("binds scrolling when an empty transcript receives its first message", async () => {
   const { rerender } = render(<Transcript items={[]} busy={false} />);
   rerender(
@@ -2304,6 +2430,7 @@ function ComposerHarness({
   pendingMessageCount = 0,
   stopping = false,
   onAbort = () => {},
+  projectDir = null,
 }: {
   send: Submit;
   vision?: boolean;
@@ -2314,11 +2441,13 @@ function ComposerHarness({
   pendingMessageCount?: number;
   stopping?: boolean;
   onAbort?: () => void;
+  projectDir?: string | null;
 }) {
   const [draft, setDraft] = useState<Draft>({ text: "", images: [] });
   return (
     <Composer
       sessionId="s1"
+      projectDir={projectDir}
       busy={busy}
       draft={draft}
       queues={queues}
@@ -2410,6 +2539,115 @@ describe("attachments", () => {
   });
 });
 
+describe("file mentions", () => {
+  it("opens a mention only for an @ token at the caret", () => {
+    expect(activeFileMention("see @src/li", 11)).toEqual({
+      start: 4,
+      end: 11,
+      query: "src/li",
+    });
+    expect(activeFileMention("mail@example.com", 16)).toBeNull();
+    expect(activeFileMention("see @src/lib next", 17)).toBeNull();
+  });
+
+  it("inserts a quoted path when the file name contains spaces", () => {
+    expect(formatMentionInsert("docs/my file.ts", false)).toBe(
+      '@"docs/my file.ts"',
+    );
+    expect(formatMentionInsert("src", true)).toBe("@src/");
+    const mention = activeFileMention("read @my", 8)!;
+    expect(applyFileMention("read @my", mention, '@"docs/my file.ts"')).toEqual(
+      {
+        text: 'read @"docs/my file.ts" ',
+        caret: 24,
+      },
+    );
+    const dirMention = activeFileMention("read @sr", 8)!;
+    expect(
+      applyFileMention("read @sr", dirMention, "@src/", {
+        trailingSpace: false,
+      }),
+    ).toEqual({
+      text: "read @src/",
+      caret: 10,
+    });
+  });
+
+  it("ranks file-name prefixes ahead of path matches", () => {
+    const ranked = filterMentionCandidates(
+      [
+        { path: "C:/project/src/lib.rs", relative: "src/lib.rs", isDir: false },
+        { path: "C:/project/lib.rs", relative: "lib.rs", isDir: false },
+        { path: "C:/project/notes.txt", relative: "notes.txt", isDir: false },
+      ],
+      "lib",
+    );
+    expect(ranked.map((item) => item.relative)).toEqual([
+      "lib.rs",
+      "src/lib.rs",
+    ]);
+  });
+
+  it("lets @ pick a project file into the draft", async () => {
+    mocks.api.listFiles.mockResolvedValue([
+      {
+        name: "src",
+        path: "C:/project/src",
+        is_dir: true,
+        children: [
+          {
+            name: "main.rs",
+            path: "C:/project/src/main.rs",
+            is_dir: false,
+          },
+        ],
+      },
+    ]);
+    const send = vi.fn().mockResolvedValue(undefined);
+    render(<ComposerHarness send={send} projectDir="C:/project" />);
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "看 @main" } });
+    box.selectionStart = 7;
+    box.selectionEnd = 7;
+    fireEvent.keyUp(box, { key: "n" });
+    const option = await screen.findByRole("option", { name: /main.rs/ });
+    fireEvent.mouseDown(option);
+    fireEvent.click(option);
+    expect(box.value).toBe("看 @src/main.rs ");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith("看 @src/main.rs", []),
+    );
+  });
+
+  it("inserts an @ mention from the file tree", async () => {
+    mocks.api.listFiles.mockResolvedValue([
+      {
+        name: "main.rs",
+        path: "C:/project/main.rs",
+        is_dir: false,
+      },
+    ]);
+    const onMention = vi.fn();
+    render(
+      <Dock
+        projectDir="C:/project"
+        sessionId="s1"
+        tab="files"
+        onTab={() => {}}
+        onReveal={() => {}}
+        onMention={onMention}
+        previewRequest={null}
+        widgets={{}}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "引用 main.rs" }),
+    );
+    expect(onMention).toHaveBeenCalledWith("C:/project/main.rs", false);
+  });
+});
+
 it.each(["select", "confirm", "input", "editor"])(
   "renders and answers %s dialogs",
   (method) => {
@@ -2433,6 +2671,30 @@ it.each(["select", "confirm", "input", "editor"])(
     expect(answer).toHaveBeenCalled();
   },
 );
+
+it("splits a unified diff into independently applicable hunks", () => {
+  const hunks = parseDiffHunks(
+    [
+      "diff --git a/notes.txt b/notes.txt",
+      "--- a/notes.txt",
+      "+++ b/notes.txt",
+      "@@ -1,2 +1,2 @@",
+      "-one",
+      "+ONE",
+      " two",
+      "@@ -10,2 +10,2 @@",
+      "-ten",
+      "+TEN",
+      " eleven",
+      "",
+    ].join("\n"),
+  );
+  expect(hunks).toHaveLength(2);
+  expect(hunks[0].patch).toContain("diff --git a/notes.txt b/notes.txt");
+  expect(hunks[0].patch).toContain("+ONE");
+  expect(hunks[0].patch).not.toContain("+TEN");
+  expect(hunks[1].patch).toContain("+TEN");
+});
 
 it("separates accumulated tokens from current context", () => {
   expect(normalizeStats(base.stats)).toMatchObject({
@@ -2535,6 +2797,70 @@ describe("preview and command errors", () => {
     await waitFor(() =>
       expect(mocks.api.readTextFile).toHaveBeenCalledTimes(1),
     );
+  });
+
+  it("drops the preview and git badge when switching to another project", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    mocks.api.gitStatus.mockImplementation(async (dir: string) =>
+      dir === "C:/project"
+        ? {
+            is_repo: true,
+            branch: "main",
+            files: [
+              { path: "edit.txt", status: "M", sub_status: "." },
+              { path: "notes.txt", status: "?", sub_status: null },
+            ],
+            error: null,
+          }
+        : { is_repo: false, branch: null, files: [], error: null },
+    );
+    render(<App />);
+    await screen.findByLabelText("消息");
+    expect((await screen.findByText("2")).className).toBe("dock-badge");
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("pi-workbench:reveal", {
+          detail: { path: "C:/project/edit.txt" },
+        }),
+      );
+    });
+    expect(await screen.findByText("edit.txt")).toBeTruthy();
+    expect(screen.getByText(/contents of C:\/project\/edit.txt/)).toBeTruthy();
+
+    dialogMocks.open.mockResolvedValue("C:/other");
+    mocks.api.openSession.mockResolvedValueOnce({
+      ...base,
+      info: {
+        ...base.info,
+        id: "s2",
+        label: "other",
+        projectDir: "C:/other",
+        sessionPath: "C:/sessions/other.jsonl",
+      },
+      state: {
+        ...base.state,
+        sessionFile: "C:/sessions/other.jsonl",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "打开项目…" }));
+    await waitFor(() =>
+      expect(mocks.api.openSession).toHaveBeenCalledWith("C:/other", undefined),
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".status-project")?.textContent).toBe(
+        "C:/other",
+      ),
+    );
+    expect(screen.queryByText(/contents of C:\/project\/edit.txt/)).toBeNull();
+    expect(document.querySelector(".dock-badge")).toBeNull();
+    await waitFor(() =>
+      expect(mocks.api.gitStatus).toHaveBeenCalledWith("C:/other"),
+    );
+    expect(document.querySelector(".dock-badge")).toBeNull();
   });
 
   it("shows command loading failures instead of a perpetual spinner", async () => {
@@ -2917,6 +3243,505 @@ describe("v0.1.2 workbench polish", () => {
     expect(container.querySelector(".preview-code.wrap")).toBeNull();
     fireEvent.click(wrapBtn);
     expect(container.querySelector(".preview-code.wrap")).not.toBeNull();
+  });
+
+  it("stages and unstages from the checkbox, then commits", async () => {
+    const onReload = vi.fn(async () => {});
+    const { container } = render(
+      <ChangesPanel
+        git={{
+          is_repo: true,
+          branch: "main",
+          files: [
+            { path: "src/staged.ts", status: "M", sub_status: "." },
+            { path: "src/work.ts", status: ".", sub_status: "M" },
+            { path: "notes.txt", status: "?" },
+          ],
+          error: null,
+        }}
+        projectDir="C:/project"
+        onOpen={() => {}}
+        onReload={onReload}
+      />,
+    );
+    const titles = Array.from(
+      container.querySelectorAll(".changes-group-title"),
+    ).map((node) => node.textContent);
+    expect(titles).toEqual(["已暂存1", "未暂存2"]);
+    expect(
+      Array.from(
+        container.querySelectorAll<HTMLInputElement>(".change-check"),
+      ).map((check) => check.checked),
+    ).toEqual([true, false, false]);
+
+    // Checking a box stages right away; the click itself does not select.
+    fireEvent.click(screen.getByLabelText("暂存 notes.txt"));
+    await waitFor(() =>
+      expect(mocks.api.gitStage).toHaveBeenCalledWith("C:/project", [
+        "notes.txt",
+      ]),
+    );
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    expect(container.querySelector(".changes-diff")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("取消暂存 src/staged.ts"));
+    await waitFor(() =>
+      expect(mocks.api.gitUnstage).toHaveBeenCalledWith("C:/project", [
+        "src/staged.ts",
+      ]),
+    );
+
+    // A staged row shows the staged diff, not the worktree one.
+    fireEvent.click(screen.getByText("src/staged.ts"));
+    await waitFor(() =>
+      expect(mocks.api.gitDiff).toHaveBeenCalledWith(
+        "C:/project",
+        "src/staged.ts",
+        true,
+      ),
+    );
+
+    // Nothing is committed without a message, and the sent one is trimmed.
+    const commit = screen.getByRole("button", { name: "提交" });
+    expect((commit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("提交信息"), {
+      target: { value: "  ship it  " },
+    });
+    await waitFor(() =>
+      expect((commit as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(commit);
+    await waitFor(() =>
+      expect(mocks.api.gitCommit).toHaveBeenCalledWith("C:/project", "ship it"),
+    );
+    expect(
+      (screen.getByLabelText("提交信息") as HTMLTextAreaElement).value,
+    ).toBe("");
+    expect(await screen.findByText("已提交")).toBeTruthy();
+  });
+
+  it("keeps conflicted files out of staging and blocks their commit", () => {
+    const { container } = render(
+      <ChangesPanel
+        git={{
+          is_repo: true,
+          branch: "main",
+          files: [
+            { path: "c.txt", status: "U" },
+            { path: "a.txt", status: "A", sub_status: "." },
+          ],
+          error: null,
+        }}
+        projectDir="C:/project"
+        onOpen={() => {}}
+      />,
+    );
+    expect(container.querySelector(".changes-group-title")?.textContent).toBe(
+      "冲突1",
+    );
+    // The conflicted file has no checkbox: staging cannot resolve a conflict.
+    expect(screen.queryByLabelText("暂存 c.txt")).toBeNull();
+    expect(screen.getByText("存在合并冲突，解决后才能提交")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("提交信息"), {
+      target: { value: "try" },
+    });
+    expect(
+      (screen.getByRole("button", { name: "提交" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("explains a missing commit identity and keeps the message", async () => {
+    mocks.api.gitCommit.mockRejectedValueOnce(
+      "Author identity unknown\n*** Please tell me who you are.",
+    );
+    render(
+      <ChangesPanel
+        git={{
+          is_repo: true,
+          branch: "main",
+          files: [{ path: "a.txt", status: "A", sub_status: "." }],
+          error: null,
+        }}
+        projectDir="C:/project"
+        onOpen={() => {}}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("提交信息"), {
+      target: { value: "first" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "git config --global user.name",
+    );
+    expect(
+      (screen.getByLabelText("提交信息") as HTMLTextAreaElement).value,
+    ).toBe("first");
+  });
+
+  it("names an empty commit instead of quoting git", () => {
+    expect(
+      describeGitError("On branch main\nnothing to commit, working tree clean"),
+    ).toBe("没有已暂存的改动可提交");
+    expect(describeGitError("some other failure")).toBe("some other failure");
+  });
+
+  it("edits a file and saves it with the snapshot it was opened with", async () => {
+    mocks.api.readTextFile.mockResolvedValueOnce({
+      path: "C:/project/demo.ts",
+      text: "line1\r\nline2\r\n",
+      utf8: true,
+      truncated: false,
+      total_bytes: 18,
+    });
+    const onSaved = vi.fn();
+    const { container } = render(
+      <PreviewPane
+        request={{ path: "C:/project/demo.ts", requestId: 1 }}
+        onSaved={onSaved}
+      />,
+    );
+    await screen.findByText("line1");
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    const editor = screen.getByLabelText("编辑文件内容") as HTMLTextAreaElement;
+    expect(container.querySelector(".preview-editor")).not.toBeNull();
+    // A textarea reports LF whatever the file uses.
+    expect(editor.value).toBe("line1\nline2\n");
+    expect(
+      (screen.getByRole("button", { name: "保存" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.change(editor, { target: { value: "line1\nline2 edited\n" } });
+    fireEvent.keyDown(editor, { key: "s", ctrlKey: true });
+    await waitFor(() =>
+      expect(mocks.api.writeTextFile).toHaveBeenCalledWith(
+        "C:/project/demo.ts",
+        "line1\nline2 edited\n",
+        "line1\r\nline2\r\n",
+      ),
+    );
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("已保存")).toBeTruthy();
+
+    // Leaving edit mode with nothing unsaved drops nothing.
+    fireEvent.click(screen.getByRole("button", { name: "退出编辑" }));
+    expect(screen.queryByLabelText("编辑文件内容")).toBeNull();
+  });
+
+  it("refuses to overwrite a file changed on disk and offers a reload", async () => {
+    mocks.api.readTextFile.mockResolvedValue({
+      path: "C:/project/demo.ts",
+      text: "line a\n",
+      utf8: true,
+      truncated: false,
+      total_bytes: 8,
+    });
+    render(
+      <PreviewPane request={{ path: "C:/project/demo.ts", requestId: 1 }} />,
+    );
+    await screen.findByText("line a");
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("编辑文件内容"), {
+      target: { value: "line b\n" },
+    });
+    mocks.api.writeTextFile.mockRejectedValueOnce(
+      "文件在打开后被外部修改，请重新打开再保存",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "外部修改",
+    );
+    // The draft stays to copy from until the user decides.
+    expect(
+      (screen.getByLabelText("编辑文件内容") as HTMLTextAreaElement).value,
+    ).toBe("line b\n");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "重新加载（放弃修改）" }),
+    );
+    await waitFor(() =>
+      expect(mocks.api.readTextFile).toHaveBeenCalledTimes(2),
+    );
+    await screen.findByText("line a");
+    expect(screen.queryByLabelText("编辑文件内容")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not drop unsaved edits when another file is opened", async () => {
+    mocks.api.readTextFile.mockImplementation(async (path: string) => ({
+      path,
+      text: `body of ${path}`,
+      utf8: true,
+      truncated: false,
+      total_bytes: 10,
+    }));
+    const { rerender } = render(
+      <PreviewPane request={{ path: "C:/project/a.ts", requestId: 1 }} />,
+    );
+    await screen.findByText("body of C:/project/a.ts");
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("编辑文件内容"), {
+      target: { value: "typed" },
+    });
+
+    // The second file waits: the edit stays on screen and nothing loads.
+    rerender(
+      <PreviewPane request={{ path: "C:/project/b.ts", requestId: 2 }} />,
+    );
+    expect(await screen.findByText(/有未保存的修改/)).toBeTruthy();
+    expect(mocks.api.readTextFile).toHaveBeenCalledTimes(1);
+    expect(
+      (screen.getByLabelText("编辑文件内容") as HTMLTextAreaElement).value,
+    ).toBe("typed");
+
+    // Saving hands over to the file that was asked for.
+    fireEvent.click(screen.getAllByRole("button", { name: "保存" })[0]);
+    await screen.findByText("body of C:/project/b.ts");
+    expect(mocks.api.writeTextFile).toHaveBeenCalledWith(
+      "C:/project/a.ts",
+      "typed",
+      "body of C:/project/a.ts",
+    );
+  });
+
+  it("gives up unsaved edits only on request", async () => {
+    mocks.api.readTextFile.mockImplementation(async (path: string) => ({
+      path,
+      text: `body of ${path}`,
+      utf8: true,
+      truncated: false,
+      total_bytes: 10,
+    }));
+    const { rerender } = render(
+      <PreviewPane request={{ path: "C:/project/a.ts", requestId: 1 }} />,
+    );
+    await screen.findByText("body of C:/project/a.ts");
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("编辑文件内容"), {
+      target: { value: "typed" },
+    });
+    rerender(
+      <PreviewPane request={{ path: "C:/project/b.ts", requestId: 2 }} />,
+    );
+    await screen.findByText(/有未保存的修改/);
+    // The notice explains; the header's own button does the dropping.
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    await screen.findByText("body of C:/project/b.ts");
+    expect(mocks.api.writeTextFile).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("编辑文件内容")).toBeNull();
+  });
+
+  it("does not offer to edit a truncated or non-text file", async () => {
+    mocks.api.readTextFile.mockResolvedValueOnce({
+      path: "C:/project/big.log",
+      text: "part",
+      utf8: true,
+      truncated: true,
+      total_bytes: 999999,
+    });
+    const { unmount } = render(
+      <PreviewPane request={{ path: "C:/project/big.log", requestId: 1 }} />,
+    );
+    await screen.findByText("part");
+    expect(
+      (screen.getByRole("button", { name: "编辑" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    unmount();
+
+    mocks.api.readTextFile.mockResolvedValueOnce({
+      path: "C:/project/data.bin",
+      text: "\uFFFD\uFFFD",
+      utf8: false,
+      truncated: false,
+      total_bytes: 2,
+    });
+    render(
+      <PreviewPane request={{ path: "C:/project/data.bin", requestId: 1 }} />,
+    );
+    await screen.findByText("\uFFFD\uFFFD");
+    expect(
+      (screen.getByRole("button", { name: "编辑" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("keeps an open edit while the dock shows another tab", async () => {
+    mocks.api.readTextFile.mockResolvedValue({
+      path: "C:/project/demo.ts",
+      text: "line one",
+      utf8: true,
+      truncated: false,
+      total_bytes: 8,
+    });
+    const dockProps = {
+      projectDir: "C:/project",
+      sessionId: "s1",
+      onTab: () => {},
+      onReveal: () => {},
+      previewRequest: { path: "C:/project/demo.ts", requestId: 1 },
+      widgets: {},
+    };
+    const { container, rerender } = render(
+      <Dock {...dockProps} tab="preview" />,
+    );
+    await screen.findByText("line one");
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("编辑文件内容"), {
+      target: { value: "typed" },
+    });
+
+    rerender(<Dock {...dockProps} tab="files" />);
+    expect(container.querySelector(".dock-pane")?.hasAttribute("hidden")).toBe(
+      true,
+    );
+    rerender(<Dock {...dockProps} tab="preview" />);
+    expect(container.querySelector(".dock-pane")?.hasAttribute("hidden")).toBe(
+      false,
+    );
+    expect(
+      (screen.getByLabelText("编辑文件内容") as HTMLTextAreaElement).value,
+    ).toBe("typed");
+  });
+
+  it("reloads git status when the dock switches project", async () => {
+    mocks.api.gitStatus.mockImplementation(async (dir: string) =>
+      dir === "C:/repo"
+        ? {
+            is_repo: true,
+            branch: "main",
+            files: [
+              { path: "edit.txt", status: "M", sub_status: "." },
+              { path: "notes.txt", status: "?", sub_status: null },
+            ],
+            error: null,
+          }
+        : { is_repo: false, branch: null, files: [], error: null },
+    );
+    const dockProps = {
+      sessionId: "s1",
+      onTab: () => {},
+      onReveal: () => {},
+      previewRequest: null,
+      widgets: {},
+    };
+    const { rerender } = render(
+      <Dock {...dockProps} projectDir="C:/repo" tab="files" />,
+    );
+    expect(await screen.findByText("2")).toBeTruthy();
+    expect(document.querySelector(".dock-badge")?.textContent).toBe("2");
+    rerender(<Dock {...dockProps} projectDir="C:/plain" tab="files" />);
+    await waitFor(() =>
+      expect(mocks.api.gitStatus).toHaveBeenCalledWith("C:/plain"),
+    );
+    expect(document.querySelector(".dock-badge")).toBeNull();
+  });
+
+  it("shows a plain empty state when the project is not a git repo", () => {
+    render(
+      <ChangesPanel
+        git={{
+          is_repo: false,
+          branch: null,
+          files: [],
+          error:
+            "fatal: not a git repository (or any of the parent directories): .git",
+        }}
+        projectDir="C:/plain"
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByText("不是 git 仓库")).toBeTruthy();
+    expect(screen.queryByText(/fatal: not a git repository/)).toBeNull();
+  });
+
+  it("summarizes pi config files without showing secrets", async () => {
+    expect(
+      summarizePiConfig("models", {
+        providers: {
+          acme: { apiKey: "••••1234", models: [{ id: "a" }, { id: "b" }] },
+          solo: {},
+        },
+      }),
+    ).toEqual(["acme · 2 个模型", "solo"]);
+    expect(summarizePiConfig("auth", { acme: { key: "••••1234" } })).toEqual([
+      "已配置凭据：acme",
+    ]);
+    expect(
+      summarizePiConfig("settings", {
+        defaultProvider: "acme",
+        theme: "system",
+        nested: { a: 1 },
+      }),
+    ).toEqual(['defaultProvider = "acme"', 'theme = "system"']);
+    expect(
+      summarizePiConfig(
+        "settings",
+        Object.fromEntries(
+          Array.from({ length: 10 }, (_, at) => [`k${at}`, at]),
+        ),
+      ),
+    ).toEqual([
+      ...Array.from({ length: 8 }, (_, at) => `k${at} = ${at}`),
+      "…还有 2 项",
+    ]);
+    expect(summarizePiConfig("auth", null)).toEqual([]);
+
+    mocks.api.readPiConfig.mockImplementation(async (kind: string) => ({
+      kind,
+      path: `C:/agents/lab/${kind}.json`,
+      exists: kind !== "auth",
+      value:
+        kind === "models"
+          ? {
+              providers: {
+                acme: { apiKey: "••••1234", models: [{ id: "a" }] },
+              },
+            }
+          : { defaultProvider: "acme" },
+    }));
+    const onReveal = vi.fn();
+    const { container } = render(
+      <PiConfigCards projectDir="C:/project" onReveal={onReveal} />,
+    );
+    expect(await screen.findByText("acme · 1 个模型")).toBeTruthy();
+    expect(container.querySelector(".pi-config-dir")?.textContent).toBe(
+      "C:/agents/lab",
+    );
+    expect(mocks.api.readPiConfig).toHaveBeenCalledWith("models", "C:/project");
+    // A file pi has not written yet has nothing to open.
+    const authCard = container.querySelectorAll(".pi-config-card")[1];
+    expect(authCard?.textContent).toContain("未创建");
+    expect(
+      (
+        within(authCard as HTMLElement).getByRole("button", {
+          name: "用默认程序打开",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(container.textContent).not.toContain("1234");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "在预览中打开" })[0]);
+    expect(onReveal).toHaveBeenCalledWith("C:/agents/lab/models.json");
+  });
+
+  it("reads the running app's version for the settings label", async () => {
+    appMocks.getVersion.mockResolvedValue("0.1.5");
+    render(
+      <SettingsDialog
+        open
+        settings={settings}
+        settingsPath={null}
+        piVersion={null}
+        piUpdate={null}
+        onCheckPiUpdates={() => {}}
+        onApplyPiUpdate={() => {}}
+        onChange={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("v0.1.5")).toBeTruthy();
   });
 
   it("toggles sidebar visibility with button and Ctrl+Backslash", async () => {

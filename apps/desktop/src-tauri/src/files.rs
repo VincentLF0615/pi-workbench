@@ -136,6 +136,7 @@ pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextFile, String> {
 
     Ok(TextFile {
         path: path.to_string_lossy().to_string(),
+        utf8: std::str::from_utf8(slice).is_ok() && !slice.contains(&0),
         text,
         truncated,
         total_bytes: bytes.len(),
@@ -147,8 +148,56 @@ pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextFile, String> {
 pub struct TextFile {
     pub path: String,
     pub text: String,
+    /// Whether the bytes are real text: valid UTF-8 without NUL bytes. Only
+    /// then may the preview be edited; saving a lossy or binary read would
+    /// corrupt the file.
+    pub utf8: bool,
     pub truncated: bool,
     pub total_bytes: usize,
+}
+
+/// Save edited text back to a previewed file.
+///
+/// `if_matches` carries the content the editor was opened with: when the file
+/// on disk has changed in the meantime the write is refused, so an agent's
+/// fresh edits are never silently overwritten. A `None` skips that check (used
+/// by tests; the UI always passes the snapshot it loaded).
+///
+/// The file's line-ending style is preserved: HTML textareas hand back LF, so
+/// a CRLF file is converted back before writing. Files that are not valid
+/// UTF-8 compare unequal to any snapshot and are therefore never written —
+/// saving them through a lossy text round trip would corrupt them.
+pub fn write_text(path: &Path, content: &str, if_matches: Option<&str>) -> Result<(), String> {
+    const MAX_BYTES: usize = 2 * 1024 * 1024;
+
+    if content.len() > MAX_BYTES {
+        return Err(format!(
+            "file is too large to save ({:.1} MB)",
+            content.len() as f64 / 1024.0 / 1024.0
+        ));
+    }
+
+    let current = std::fs::read(path).map_err(|error| error.to_string())?;
+    if !std::fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .is_file()
+    {
+        return Err(format!("not a file: {}", path.display()));
+    }
+    if let Some(expected) = if_matches
+        && current != expected.as_bytes()
+    {
+        return Err("文件在打开后被外部修改，请重新打开再保存".to_string());
+    }
+
+    let uses_crlf = current.windows(2).any(|pair| pair == b"\r\n");
+    let normalized = content.replace("\r\n", "\n");
+    let text = if uses_crlf {
+        normalized.replace('\n', "\r\n")
+    } else {
+        normalized
+    };
+    std::fs::write(path, text.as_bytes()).map_err(|error| error.to_string())
 }
 
 /// Guess a language hint from the extension, for the preview's label.
@@ -282,6 +331,36 @@ mod tests {
         assert_eq!(cut.text, "0123");
         assert!(cut.truncated);
         assert_eq!(cut.total_bytes, 10);
+
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn write_text_refuses_external_changes_and_keeps_crlf() {
+        let dir = scratch("write-text");
+        let path = dir.join("sample.txt");
+        std::fs::write(&path, "line1\r\nline2\r\n").unwrap();
+        let loaded = read_text(&path, 1024).unwrap();
+        assert!(loaded.text.contains("\r\n"));
+
+        // A stale snapshot must be refused: an agent may have rewritten the
+        // file between opening it in the editor and pressing save.
+        let stale = write_text(&path, "line1\nline2 EDITED\n", Some("OUTDATED"));
+        assert!(stale.is_err());
+        assert_eq!(read_text(&path, 1024).unwrap().text, "line1\r\nline2\r\n");
+
+        // Saving with the snapshot the editor opened keeps CRLF endings even
+        // though the textarea hands back LF.
+        let edited = loaded.text.replace("line2", "line2 EDITED");
+        write_text(&path, &edited, Some(&loaded.text)).unwrap();
+        let raw = std::fs::read(&path).unwrap();
+        assert_eq!(String::from_utf8_lossy(&raw), "line1\r\nline2 EDITED\r\n");
+
+        // LF files stay LF.
+        std::fs::write(&path, "a\nb\n").unwrap();
+        let loaded = read_text(&path, 1024).unwrap();
+        write_text(&path, "a\nb\nc\n", Some(&loaded.text)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"a\nb\nc\n".to_vec());
 
         cleanup(&dir);
     }
