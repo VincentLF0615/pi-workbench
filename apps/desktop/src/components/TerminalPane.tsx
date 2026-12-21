@@ -1,9 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
 import { api, onPtyDataReady, onPtyExitReady } from "../lib/api";
+
+function themeFromCss(): ITheme {
+  const style = getComputedStyle(document.documentElement);
+  const read = (name: string) => style.getPropertyValue(name).trim() || undefined;
+  const base: ITheme = {
+    background: read("--term-bg"),
+    foreground: read("--term-fg"),
+    cursor: read("--term-cursor"),
+    cursorAccent: read("--term-bg"),
+    selectionBackground: read("--term-selection"),
+  };
+  return style.colorScheme === "dark" ? base : { ...base, ...LIGHT_ANSI };
+}
+
+/** GitHub Light Fusion; xterm's default ANSI colours assume a dark background. */
+const LIGHT_ANSI: ITheme = {
+  black: "#24292f",
+  red: "#a0111f",
+  green: "#024c1a",
+  yellow: "#3f2200",
+  blue: "#0349b4",
+  magenta: "#622cbc",
+  cyan: "#176b72",
+  white: "#59636e",
+  brightBlack: "#4f5863",
+  brightRed: "#86061d",
+  brightGreen: "#055d20",
+  brightYellow: "#4e2c00",
+  brightBlue: "#0f5fd0",
+  brightMagenta: "#6f3fd0",
+  brightCyan: "#216e7a",
+  brightWhite: "#4f5863",
+};
 
 /** Interactive shell for the current project, kept alive while the dock is open. */
 export function TerminalPane({
@@ -34,9 +67,24 @@ export function TerminalPane({
           .getPropertyValue("--mono")
           .trim() || "Consolas, monospace",
       fontSize: 12.5,
+      lineHeight: 1.25,
       cursorBlink: true,
       scrollback: 4000,
+      theme: themeFromCss(),
     });
+    const applyTheme = () => {
+      term.options.theme = themeFromCss();
+    };
+    const themeObserver =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(applyTheme);
+    themeObserver?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    const darkQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
+    darkQuery?.addEventListener?.("change", applyTheme);
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
@@ -108,6 +156,8 @@ export function TerminalPane({
       stopData();
       stopExit();
       observer?.disconnect();
+      themeObserver?.disconnect();
+      darkQuery?.removeEventListener?.("change", applyTheme);
       onData.dispose();
       const id = idRef.current;
       idRef.current = null;

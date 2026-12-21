@@ -1,0 +1,884 @@
+/* Pi Workbench v0.1.7 — soft desktop look: generous air, a chat-like
+   transcript, GitHub Fusion light with warm parchment and dark. Loaded last;
+   it only re-tunes tokens and surfaces. */
+
+/* ---------- tokens ---------- */
+/* Light follows GitHub Light Fusion (the Zed / Windows Terminal theme):
+   a white canvas, #eff2f5 chrome, GitHub blue as the single accent. */
+:root,
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --bg-raised: #eff2f5;
+  --bg-sunken: #e6eaef;
+  --bg-hover: rgba(31, 35, 40, 0.05);
+  --bg-active: rgba(31, 35, 40, 0.085);
+  --bg-elevated: #ffffff;
+  --border: #d1d9e0;
+  --border-strong: #b7c1cb;
+  --border-subtle: #e1e6eb;
+  --text: #1f2328;
+  --text-dim: #59636e;
+  --placeholder: #818b98;
+  --brand: #0349b4;
+  --brand-strong: #023b95;
+  --brand-soft: rgba(3, 73, 180, 0.08);
+  --accent: #0349b4;
+  --accent-dim: #023b95;
+  --focus-ring: rgba(3, 73, 180, 0.2);
+  --ok: #055d20;
+  --warn: #744500;
+  --error: #a0111f;
+  --ok-soft: #d2fedb;
+  --warn-soft: #fcf7be;
+  --error-soft: #fff0ee;
+  --scrollbar: rgba(69, 76, 84, 0.18);
+  --scrollbar-hover: rgba(69, 76, 84, 0.34);
+  --diff-add-bg: #d2fedb;
+  --diff-add-text: #024c1a;
+  --diff-del-bg: #fff0ee;
+  --diff-del-text: #86061d;
+  --diff-hunk-bg: #dff7ff;
+  --diff-hunk-text: #023b95;
+  --shadow-card: 0 1px 2px rgba(31, 35, 40, 0.06), 0 2px 8px rgba(31, 35, 40, 0.04);
+  --shadow-pop: 0 12px 32px rgba(31, 35, 40, 0.12), 0 2px 6px rgba(31, 35, 40, 0.06);
+  --shadow-modal: 0 24px 60px rgba(31, 35, 40, 0.18), 0 2px 8px rgba(31, 35, 40, 0.06);
+  --shadow-composer: 0 1px 2px rgba(31, 35, 40, 0.05), 0 6px 20px rgba(31, 35, 40, 0.05);
+  --shadow-composer-focus: 0 1px 2px rgba(31, 35, 40, 0.06), 0 8px 28px rgba(31, 35, 40, 0.09);
+  --ink: #1f2328;
+  --ink-hover: #32383f;
+  --on-ink: #ffffff;
+  --bubble-user: #eff2f5;
+  --term-bg: #eff2f5;
+  --term-fg: #24292f;
+  --term-cursor: #0f5fd0;
+  --term-selection: rgba(143, 189, 235, 0.6);
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+}
+
+:root[data-theme="parchment"] {
+  --bg: #f6f0e0;
+  --bg-raised: #efe7d2;
+  --bg-sunken: #e6dcc3;
+  --bg-hover: rgba(80, 58, 24, 0.06);
+  --bg-active: rgba(80, 58, 24, 0.1);
+  --bg-elevated: #fbf7ec;
+  --border: #ddd1b6;
+  --border-strong: #cdbd9b;
+  --border-subtle: #e8dec7;
+  --brand: #a8552f;
+  --brand-strong: #914825;
+  --brand-soft: rgba(168, 85, 47, 0.12);
+  --accent: #914825;
+  --accent-dim: #7a3c1e;
+  --focus-ring: rgba(168, 85, 47, 0.2);
+  --shadow-pop: 0 12px 32px rgba(68, 52, 24, 0.16), 0 2px 6px rgba(68, 52, 24, 0.08);
+  --shadow-composer: 0 1px 2px rgba(68, 52, 24, 0.05), 0 6px 20px rgba(68, 52, 24, 0.06);
+  --shadow-composer-focus: 0 1px 2px rgba(68, 52, 24, 0.06), 0 8px 28px rgba(68, 52, 24, 0.1);
+  --ink: #3a2f22;
+  --ink-hover: #4b3d2c;
+  --on-ink: #fbf7ec;
+  --bubble-user: #e9dfc8;
+  --term-bg: #efe6cf;
+  --term-fg: #3a2f22;
+  --term-cursor: #a8552f;
+  --term-selection: rgba(168, 85, 47, 0.22);
+}
+
+:root[data-theme="dark"] {
+  --bg: #1d1c1a;
+  --bg-raised: #222120;
+  --bg-sunken: #2b2a27;
+  --bg-hover: rgba(255, 248, 235, 0.05);
+  --bg-active: rgba(255, 248, 235, 0.085);
+  --bg-elevated: #282725;
+  --border: #353330;
+  --border-strong: #45423d;
+  --border-subtle: #2b2a27;
+  --text: #ecebe6;
+  --text-dim: #a29e95;
+  --placeholder: #75716a;
+  --brand: #e08b6a;
+  --brand-strong: #ea9c7d;
+  --brand-soft: rgba(224, 139, 106, 0.14);
+  --accent: #eb9b7b;
+  --accent-dim: #f2ad92;
+  --focus-ring: rgba(224, 139, 106, 0.26);
+  --scrollbar: rgba(236, 235, 230, 0.14);
+  --scrollbar-hover: rgba(236, 235, 230, 0.28);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.58);
+  --shadow-composer: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.22);
+  --shadow-composer-focus: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 32px rgba(0, 0, 0, 0.3);
+  --ink: #ecebe6;
+  --ink-hover: #ffffff;
+  --on-ink: #1d1c1a;
+  --bubble-user: #2e2d2a;
+  --term-bg: #171615;
+  --term-fg: #e4e2dc;
+  --term-cursor: #e08b6a;
+  --term-selection: rgba(224, 139, 106, 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg: #1d1c1a;
+    --bg-raised: #222120;
+    --bg-sunken: #2b2a27;
+    --bg-hover: rgba(255, 248, 235, 0.05);
+    --bg-active: rgba(255, 248, 235, 0.085);
+    --bg-elevated: #282725;
+    --border: #353330;
+    --border-strong: #45423d;
+    --border-subtle: #2b2a27;
+    --text: #ecebe6;
+    --text-dim: #a29e95;
+    --placeholder: #75716a;
+    --brand: #e08b6a;
+    --brand-strong: #ea9c7d;
+    --brand-soft: rgba(224, 139, 106, 0.14);
+    --accent: #eb9b7b;
+    --accent-dim: #f2ad92;
+    --focus-ring: rgba(224, 139, 106, 0.26);
+    --scrollbar: rgba(236, 235, 230, 0.14);
+    --scrollbar-hover: rgba(236, 235, 230, 0.28);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.58);
+    --shadow-composer: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.22);
+    --shadow-composer-focus: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 32px rgba(0, 0, 0, 0.3);
+    --ink: #ecebe6;
+    --ink-hover: #ffffff;
+    --on-ink: #1d1c1a;
+    --bubble-user: #2e2d2a;
+    --term-bg: #171615;
+    --term-fg: #e4e2dc;
+    --term-cursor: #e08b6a;
+    --term-selection: rgba(224, 139, 106, 0.28);
+  }
+}
+
+body {
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--brand-soft);
+}
+
+button:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  border-radius: 8px;
+  border-color: var(--border);
+  background: var(--bg-elevated);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+/* Matches the dark/system primary selectors in workbench.css so it wins. */
+:root .btn.primary,
+:root[data-theme] .btn.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+  font-weight: 550;
+}
+
+:root .btn.primary:hover:not(:disabled),
+:root[data-theme] .btn.primary:hover:not(:disabled) {
+  background: var(--ink-hover);
+  border-color: var(--ink-hover);
+}
+
+:root .btn.primary:disabled,
+:root[data-theme] .btn.primary:disabled {
+  background: var(--bg-sunken);
+  border-color: transparent;
+  color: var(--placeholder);
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.input {
+  border-radius: 9px;
+  border-color: var(--border);
+  background: var(--bg-elevated);
+}
+
+.input:focus,
+.input:focus-visible {
+  outline: none;
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* ---------- sidebar ---------- */
+.sidebar {
+  padding: 0 8px;
+  border-right: 0;
+  background: var(--bg-raised);
+}
+
+.sidebar-wrap {
+  border-right: 1px solid var(--border-subtle);
+}
+
+.sidebar-brand {
+  padding: 18px 8px 16px;
+}
+
+.sidebar-brand img {
+  border-radius: 9px;
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.sidebar-brand strong {
+  font-size: 14.5px;
+}
+
+.sidebar-top .btn {
+  min-height: 34px;
+  border-radius: 9px;
+}
+
+.sidebar .input.search {
+  border-radius: 9px;
+  border-color: transparent;
+  background: var(--bg-hover);
+}
+
+.sidebar .input.search:focus {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.sidebar-section-title {
+  padding: 10px 8px 6px;
+  color: var(--placeholder);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sidebar-section-head {
+  background: var(--bg-raised);
+}
+
+.session-row {
+  border-radius: 9px;
+  padding: 7px 10px;
+  margin-bottom: 1px;
+}
+
+.session-row:hover {
+  background: var(--bg-hover);
+}
+
+.session-row.active,
+.session-row.file.active {
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--border-subtle);
+}
+
+.session-row.active::before {
+  display: none;
+}
+
+.session-meta {
+  color: var(--placeholder);
+}
+
+/* ---------- tabs & toolbar ---------- */
+.tabs {
+  gap: 2px;
+  min-height: 42px;
+  padding: 6px 10px;
+  align-items: center;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tab {
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-dim);
+}
+
+.tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.tab.active {
+  background: var(--bg-elevated);
+  border: 0;
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--border-subtle);
+  color: var(--text);
+}
+
+.tab-dot.busy {
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.tab-new {
+  border-radius: 8px;
+}
+
+.toolbar {
+  min-height: 46px;
+  padding: 7px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.toolbar-right {
+  gap: 2px;
+}
+
+.toolbar-right .btn,
+.toolbar-icon-btn {
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-dim);
+  background: transparent;
+}
+
+.toolbar-right .btn {
+  padding: 0 10px;
+}
+
+.toolbar-right .btn.active,
+.toolbar-icon-btn.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.toolbar-cost {
+  padding: 3px 9px;
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar {
+  padding: 4px 14px;
+  background: var(--bg);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--placeholder);
+}
+
+/* ---------- transcript ---------- */
+.transcript-shell,
+.transcript {
+  background: var(--bg);
+}
+
+.transcript {
+  padding: 36px max(28px, calc((100% - 760px) / 2)) 24px;
+}
+
+.transcript.has-turn-rail {
+  padding-left: max(40px, calc((100% - 760px) / 2));
+}
+
+.row {
+  position: relative;
+  margin-bottom: 26px;
+}
+
+/* Thinking-only turns have no final answer text yet. Floating their hover
+   actions in the corner keeps them from leaving a blank gap above tool cards. */
+.row.assistant:not(:has(.md)) {
+  margin-bottom: 18px;
+}
+
+.row.assistant:not(:has(.md)) .bubble.assistant {
+  padding-bottom: 0;
+}
+
+.row.assistant:not(:has(.md)) .row-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+
+.bubble.user {
+  max-width: 78%;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--bubble-user);
+}
+
+.user-text {
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.bubble.assistant {
+  max-width: 100%;
+  font-size: 14.5px;
+  line-height: 1.78;
+}
+
+.row-actions {
+  gap: 2px;
+}
+
+.row-action {
+  border-radius: 6px;
+}
+
+.tool-card,
+.compaction-card,
+.changed-files-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: none;
+}
+
+.tool-head {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.tool-head:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.tool-badge {
+  border-color: transparent;
+  background: var(--bg-hover);
+}
+
+.tool-output {
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 12px 12px;
+}
+
+.info-card {
+  border-radius: 10px;
+}
+
+.md-code {
+  border-radius: 12px;
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+.md-codebar {
+  background: transparent;
+}
+
+.md-inline-code {
+  border-color: transparent;
+  background: var(--bg-sunken);
+}
+
+.md-table-wrap {
+  border-color: var(--border-subtle);
+  border-radius: 10px;
+}
+
+.empty-card {
+  max-width: 460px;
+  margin: auto;
+  text-align: center;
+}
+
+.empty-card h2 {
+  margin-bottom: 10px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.empty-card h2::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 16px;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 30% 30%, var(--brand-strong), var(--brand));
+  box-shadow: 0 6px 18px var(--brand-soft);
+}
+
+.empty-card p {
+  color: var(--text-dim);
+}
+
+.jump-latest {
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-pop);
+}
+
+.turn-preview {
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+/* ---------- composer ---------- */
+.composer {
+  padding: 8px max(28px, calc((100% - 760px) / 2)) 16px;
+  background: var(--bg);
+}
+
+.composer-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-composer);
+}
+
+.composer-card:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-composer-focus);
+}
+
+.composer-main {
+  padding: 14px 16px 6px;
+}
+
+.composer-bar {
+  padding: 6px 10px 10px;
+  border-top: 0;
+}
+
+.composer-tool-btn {
+  border-radius: 9px;
+}
+
+.composer-tool-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.composer-send-btn,
+.composer-stop-btn {
+  border-radius: 999px !important;
+}
+
+.composer-mention {
+  left: 8px;
+  right: 8px;
+  padding: 6px;
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.composer-mention-item {
+  padding: 7px 10px;
+  border-radius: 9px;
+}
+
+.composer-mention-item.active,
+.composer-mention-item:hover {
+  background: var(--brand-soft);
+}
+
+.composer-mention-item.active .composer-mention-name {
+  color: var(--accent);
+}
+
+.composer-mention-path {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+/* ---------- context ring & usage popover ---------- */
+button.context-ring {
+  border-radius: 999px;
+}
+
+button.context-ring:hover {
+  background: var(--bg-hover);
+}
+
+.context-stats {
+  top: 40px;
+  width: 260px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: pw-pop 140ms ease-out;
+}
+
+.context-stats-head {
+  align-items: center;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-weight: 600;
+}
+
+.context-stats-row {
+  padding: 4px 0;
+}
+
+.context-stats dd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pw-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* ---------- split view ---------- */
+.session-split.open {
+  gap: 0;
+}
+
+.session-split.open .session-column + .session-column {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.session-column.focused {
+  box-shadow: none;
+}
+
+.session-split.open .session-column {
+  position: relative;
+}
+
+.session-split.open .session-column::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 40px;
+  height: 3px;
+  margin-left: -20px;
+  border-radius: 0 0 3px 3px;
+  background: transparent;
+  transition: background-color 140ms ease;
+  pointer-events: none;
+}
+
+.session-split.open .session-column.focused::after {
+  background: var(--brand);
+}
+
+/* Narrow columns (split view, or a small window) shed some side padding so
+   the text keeps a usable measure. */
+.session-column {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .transcript {
+    padding: 20px 16px 16px;
+  }
+
+  .transcript.has-turn-rail {
+    padding-left: 30px;
+  }
+
+  .composer {
+    padding: 6px 10px 12px;
+  }
+
+  .row {
+    margin-bottom: 16px;
+  }
+
+  .bubble.user {
+    max-width: 90%;
+  }
+}
+
+@container (max-width: 300px) {
+  .transcript {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .composer {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .bubble.user {
+    max-width: 96%;
+  }
+}
+
+/* ---------- right dock ---------- */
+.dock {
+  background: var(--bg-raised);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.dock-tabs {
+  gap: 2px;
+  min-height: 42px;
+  padding: 6px 8px;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dock-tab > button:first-child {
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+}
+
+.dock-tab > button:first-child:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.dock-tab.active > button:first-child {
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--border-subtle);
+  color: var(--text);
+}
+
+.dock-reload {
+  height: 30px;
+  border-radius: 8px;
+}
+
+.dock-badge {
+  background: var(--brand);
+  color: #fff;
+}
+
+.file-row,
+.change-row {
+  margin: 0 6px;
+  border-radius: 7px;
+}
+
+.file-tree .file-row {
+  margin: 0;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.change-row.active {
+  background: var(--bg-active);
+}
+
+.changes-head,
+.changes-commit {
+  border-color: var(--border-subtle);
+}
+
+.commit-input {
+  border-radius: 10px;
+}
+
+.diff-view {
+  background: var(--bg-elevated);
+}
+
+.diff-hunk-bar {
+  margin: 6px 8px 2px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 8px;
+  background: var(--diff-hunk-bg);
+  color: var(--diff-hunk-text);
+}
+
+.diff-hunk-bar .btn {
+  padding: 2px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+
+.changes-new-branch {
+  padding: 8px 10px 2px;
+}
+
+/* ---------- terminal ---------- */
+.terminal-pane {
+  margin: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--term-bg);
+  color: var(--term-fg);
+}
+
+.terminal-head {
+  align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.terminal-head::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+}
+
+.terminal-cwd {
+  flex: 1;
+  font-family: var(--mono);
+  text-align: right;
+}
+
+.terminal-host {
+  padding: 6px 4px 8px 10px;
+}
+
+.terminal-host .xterm-viewport {
+  background: transparent !important;
+}
+
+/* ---------- popovers & dialogs ---------- */
+.palette,
+.modal {
+  border-radius: var(--radius-lg);
+}
+
+.toast {
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-stats {
+    animation: none;
+  }
+}

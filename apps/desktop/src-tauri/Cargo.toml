@@ -1,6 +1,6 @@
 [package]
 name = "pi-workbench"
-version = "0.1.6"
+version = "0.1.7"
 description = "Desktop workbench for the pi coding agent"
 authors = ["LuoFeng <2721951388@qq.com>"]
 edition = "2024"

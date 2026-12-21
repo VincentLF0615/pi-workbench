@@ -5,6 +5,7 @@ import "@fontsource-variable/inter";
 import App from "./App";
 import "./App.css";
 import "./workbench.css";
+import "./polish.css";
 import { invoke } from "@tauri-apps/api/core";
 
 // Temporary diagnostics for release builds, where the webview console is not

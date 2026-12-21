@@ -338,7 +338,9 @@ export function Composer({
                     {item.relative.split("/").pop()}
                     {item.isDir ? "/" : ""}
                   </span>
-                  <span className="composer-mention-path">{item.relative}</span>
+                  {(item.relative.includes("/") || item.isDir) && (
+                    <span className="composer-mention-path">{item.relative}</span>
+                  )}
                 </button>
               ))}
             </div>

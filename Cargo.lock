@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "pi-probe"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pi-rpc",
  "serde_json",
@@ -2769,7 +2769,7 @@ dependencies = [
 
 [[package]]
 name = "pi-rpc"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "pi-workbench"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.23.1",
  "flate2",

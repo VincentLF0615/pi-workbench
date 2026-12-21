@@ -31,7 +31,14 @@
         pi 子进程：node pi-launcher.js --mode rpc [--session ...]
 ```
 
-## 当前版本：0.1.6（未发布）
+## 当前版本：0.1.7（未发布）
+
+2026-12-21 **0.1.7 界面美化**：整体换成更柔和、留白更多的桌面风格，逻辑不变。
+
+- **浅色主题改为 GitHub Light Fusion**：白色画布、`#EFF2F5` 侧栏与面板、GitHub 蓝强调色，diff 增删色与 Zed 同名主题一致。羊皮纸与深色改为暖色调。
+- **对话区更像聊天**：用户消息为圆角气泡，回答正文加大行距，工具卡片、代码块、空状态重新排版；输入框为大圆角卡片，主按钮为墨色。
+- **标签与面板**：顶部标签、右侧面板标签改为浮起的胶囊样式；会话列表当前项浮起显示；分屏用顶部小色条标出当前一侧，分屏或小窗口下自动收窄对话留白；思考过程与工具卡之间更紧凑；`@` 下拉不再对根目录文件重复显示路径。
+- **弹层与终端**：`@` 下拉、用量弹层改为圆角阴影卡片；终端跟随主题配色，浅色下使用 GitHub Light Fusion 的 ANSI 16 色，切换主题即时生效。
 
 2026-12-21 **0.1.6 对照社区 GUI 的日常交互**：继续只驱动官方 `pi --mode rpc`、不注入提示词。对照 PiDeck 与 oh-my-pi-gui 补上输入引用、分屏、按块暂存、用量拆解和项目终端。
 
@@ -263,8 +270,8 @@ pwsh -File tools\bundle.ps1
 
 产物位于 `E:\pi-workbench-build\release\bundle\`（可通过 `CARGO_TARGET_DIR` 覆盖）：
 
-- `nsis/Pi Workbench_0.1.6_x64-setup.exe`
-- `msi/Pi Workbench_0.1.6_x64_en-US.msi`
+- `nsis/Pi Workbench_0.1.7_x64-setup.exe`
+- `msi/Pi Workbench_0.1.7_x64_en-US.msi`
 
 安装后可从命令行或开始菜单启动，支持 `pi-workbench <目录>` 与 `pi-workbench --session <文件>`。
 
