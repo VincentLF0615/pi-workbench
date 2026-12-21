@@ -256,9 +256,7 @@ pub fn apply_patch(project_dir: &Path, patch: &str, reverse: bool) -> Result<(),
         stdin
             .write_all(patch.as_bytes())
             .map_err(|error| error.to_string())?;
-        stdin
-            .write_all(b"\n")
-            .map_err(|error| error.to_string())?;
+        stdin.write_all(b"\n").map_err(|error| error.to_string())?;
     }
     let output = child
         .wait_with_output()
@@ -298,7 +296,10 @@ fn valid_branch_name(name: &str) -> bool {
         && !name.contains('\\')
         && !name.chars().any(|ch| {
             ch.is_control()
-                || matches!(ch, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | ']' | '@' | '{')
+                || matches!(
+                    ch,
+                    ' ' | '~' | '^' | ':' | '?' | '*' | '[' | ']' | '@' | '{'
+                )
         })
 }
 
@@ -483,10 +484,8 @@ mod tests {
 
     #[test]
     fn a_non_repo_directory_reports_no_repo() {
-        let dir = std::env::temp_dir().join(format!(
-            "pi-workbench-non-repo-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("pi-workbench-non-repo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let status = status(&dir);
         let _ = std::fs::remove_dir_all(&dir);

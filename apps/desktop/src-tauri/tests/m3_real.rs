@@ -122,10 +122,7 @@ fn git_diff_is_valid_output() {
 /// A directory that is not a repository reports that cleanly.
 #[test]
 fn git_handles_a_non_repo() {
-    let dir = std::env::temp_dir().join(format!(
-        "pi-workbench-non-repo-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("pi-workbench-non-repo-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let status = git::status(&dir);
     let _ = std::fs::remove_dir_all(&dir);

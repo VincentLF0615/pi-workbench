@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -81,9 +81,7 @@ fn default_shell() -> String {
 #[cfg(windows)]
 fn which(name: &str) -> bool {
     std::env::var_os("PATH")
-        .map(|paths| {
-            std::env::split_paths(&paths).any(|dir| dir.join(name).is_file())
-        })
+        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
         .unwrap_or(false)
 }
 
@@ -182,7 +180,10 @@ impl TerminalState {
     }
 
     pub fn shutdown(&self) {
-        let handles: Vec<_> = lock(&self.inner).drain().map(|(_, handle)| handle).collect();
+        let handles: Vec<_> = lock(&self.inner)
+            .drain()
+            .map(|(_, handle)| handle)
+            .collect();
         for handle in handles {
             let _ = lock(&handle.child).kill();
         }
@@ -272,10 +273,8 @@ mod tests {
 
     #[test]
     fn missing_working_directory_is_not_a_dir() {
-        let missing = std::env::temp_dir().join(format!(
-            "pi-workbench-missing-pty-{}",
-            std::process::id()
-        ));
+        let missing =
+            std::env::temp_dir().join(format!("pi-workbench-missing-pty-{}", std::process::id()));
         assert!(!missing.is_dir());
     }
 

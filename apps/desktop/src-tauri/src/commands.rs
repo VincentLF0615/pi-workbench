@@ -867,12 +867,7 @@ pub async fn pty_open(
 ) -> Result<crate::pty::TerminalInfo, String> {
     let terminals = Arc::clone(terminals.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        terminals.open(
-            app,
-            Path::new(&cwd),
-            cols.unwrap_or(80),
-            rows.unwrap_or(24),
-        )
+        terminals.open(app, Path::new(&cwd), cols.unwrap_or(80), rows.unwrap_or(24))
     })
     .await
     .map_err(|e| e.to_string())?
