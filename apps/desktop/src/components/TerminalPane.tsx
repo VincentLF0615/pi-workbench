@@ -7,7 +7,8 @@ import { api, onPtyDataReady, onPtyExitReady } from "../lib/api";
 
 function themeFromCss(): ITheme {
   const style = getComputedStyle(document.documentElement);
-  const read = (name: string) => style.getPropertyValue(name).trim() || undefined;
+  const read = (name: string) =>
+    style.getPropertyValue(name).trim() || undefined;
   const base: ITheme = {
     background: read("--term-bg"),
     foreground: read("--term-fg"),

@@ -729,10 +729,11 @@ pub fn save_settings(
     Ok(())
 }
 
-/// Temporary diagnostic channel: append a line to a log file.
+/// Diagnostic channel: append a line to a bounded log file.
 ///
 /// Used to see frontend startup errors in a release build, where the webview
-/// console is not reachable.
+/// console is not reachable. The file rolls over once at 1 MiB so a long-lived
+/// install never grows it without bound; one previous generation is kept.
 #[tauri::command]
 pub fn debug_log(message: String) {
     let Some(mut path) = crate::settings::settings_path() else {
@@ -741,6 +742,11 @@ pub fn debug_log(message: String) {
     path.set_file_name("debug.log");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
+    }
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 1024 * 1024) {
+        let mut previous = path.clone();
+        previous.set_file_name("debug.log.1");
+        let _ = std::fs::rename(&path, &previous);
     }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

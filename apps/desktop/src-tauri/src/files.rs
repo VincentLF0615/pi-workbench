@@ -85,7 +85,9 @@ fn read_dir(
         }
         let is_dir = path.is_dir();
 
-        if is_dir && ALWAYS_SKIP.contains(&name.as_str()) {
+        // `.git` is a pointer file, not a directory, in worktrees and
+        // submodules; hide it just the same.
+        if ALWAYS_SKIP.contains(&name.as_str()) && (is_dir || name == ".git") {
             continue;
         }
 
@@ -287,6 +289,23 @@ mod tests {
         assert!(paths.iter().any(|path| path.ends_with("lib.rs")));
         assert!(!paths.iter().any(|path| path.contains("node_modules")));
         assert!(!paths.iter().any(|path| path.contains(".git")));
+
+        cleanup(&root);
+    }
+
+    #[test]
+    fn git_pointer_file_is_hidden_like_the_directory() {
+        let root = scratch("filetree-worktree");
+        std::fs::write(
+            root.join(".git"),
+            "gitdir: C:/elsewhere/.git/worktrees/branch\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+
+        let nodes = list_dir(&root, None, 1).unwrap();
+        assert!(nodes.iter().any(|node| node.name == "Cargo.toml"));
+        assert!(!nodes.iter().any(|node| node.name == ".git"));
 
         cleanup(&root);
     }
