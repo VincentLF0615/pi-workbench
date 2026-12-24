@@ -443,9 +443,9 @@ export function ThinkingBlockView({
           setUserOpen(!open);
         }}
         aria-expanded={open}
+        aria-label={streaming ? "思考过程（生成中）" : "思考过程"}
       >
-        {open ? "▾" : "▸"} 思考过程（{text.length} 字）
-        {streaming && <span className="thinking-live">· 生成中</span>}
+        {streaming ? "正在思考…" : "思考过程"}
       </button>
       {open && <pre className="thinking-body">{text}</pre>}
     </div>
@@ -487,6 +487,7 @@ export function ToolCard({
         className="tool-head"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
+        title={duration ? `耗时 ${duration}` : undefined}
       >
         <span className={`tool-dot tool-dot-${item.state}`} />
         <span className="tool-name">{item.name}</span>
@@ -506,15 +507,14 @@ export function ToolCard({
         ) : (
           <span className="tool-summary">{summarizeArgs(item.args)}</span>
         )}
-        <span className="tool-meta">
-          {item.state === "running"
-            ? "运行中…"
-            : item.state === "error"
-              ? "失败"
-              : "完成"}
-          {duration ? ` · ${duration}` : ""}
+        {item.state !== "ok" && (
+          <span className="tool-meta">
+            {item.state === "running" ? "运行中" : "失败"}
+          </span>
+        )}
+        <span className="tool-caret" aria-hidden="true">
+          {open ? "▾" : "▸"}
         </span>
-        <span className="tool-caret">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
         <div className="tool-body">

@@ -35,9 +35,14 @@ export function ContextStats({
   return (
     <div className="context-stats" role="dialog" aria-label="用量拆解">
       <div className="context-stats-head">
-        <strong>用量拆解</strong>
-        <button type="button" className="btn ghost" onClick={onClose}>
-          关闭
+        <strong>用量</strong>
+        <button
+          type="button"
+          className="btn ghost context-stats-close"
+          aria-label="关闭用量"
+          onClick={onClose}
+        >
+          ×
         </button>
       </div>
       <dl>

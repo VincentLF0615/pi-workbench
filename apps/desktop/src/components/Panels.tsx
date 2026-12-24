@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import piMark from "../assets/pi-mark.png";
 import { api } from "../lib/api";
 import { useDialogFocus } from "../lib/useDialogFocus";
 
@@ -565,7 +564,7 @@ export function SettingsDialog({
               <input
                 className="input"
                 aria-label="自定义字体栈"
-                placeholder="留空使用内置字体栈（推荐）"
+                placeholder="自定义字体"
                 value={settings.fontFamily}
                 onChange={(event) =>
                   onChange({ fontFamily: event.target.value })
@@ -660,10 +659,6 @@ export function SettingsDialog({
               </span>
             </div>
           </label>
-          <p className="setting-note">
-            收起后任务继续运行。点击托盘图标恢复，右键菜单可退出；关闭窗口仍会退出应用。
-          </p>
-
           <label className="setting-row">
             <span className="setting-label">自动更新 Pi</span>
             <div className="setting-control">
@@ -679,14 +674,6 @@ export function SettingsDialog({
               </span>
             </div>
           </label>
-          <div className="setting-note">
-            每 24 小时检查 npm
-            官方源。工作台托管副本会自动下载并校验；本机官方安装只提示更新，点击按钮后运行
-            <code>pi update</code>，不覆盖其文件。正在进行的会话不受影响。
-            {piUpdate?.managed && piUpdate.currentVersion
-              ? ` 托管版本：${piUpdate.currentVersion}。`
-              : ""}
-          </div>
           <div className="setting-row">
             <span className="setting-label">Pi 更新</span>
             <div className="setting-control">
@@ -744,30 +731,16 @@ export function SettingsDialog({
             onChange={(piSetups) => onChange({ piSetups })}
           />
 
-          <section className="about-brand" aria-label="关于 Pi Workbench">
-            <img src={piMark} alt="Pi Workbench 图标" />
-            <div>
-              <h3>
-                Pi Workbench{" "}
-                {version && <span className="about-version">v{version}</span>}
-              </h3>
-              <p>
-                纯原生 Pi RPC 桌面工作台，零额外提示词注入，复用本机 Pi
-                配置、模型与扩展。
-                {piVersion ? `当前已连接 Pi ${piVersion}。` : ""}
-              </p>
-              <p>
-                个人使用的非官方桌面客户端，未获 Pi / Earendil
-                官方背书；应用图标由 ChatGPT 绘制。
-              </p>
-            </div>
+          <section
+            className="about-brand"
+            aria-label="关于 Pi Workbench"
+            title={settingsPath ?? undefined}
+          >
+            <h3>
+              Pi Workbench{" "}
+              {version && <span className="about-version">v{version}</span>}
+            </h3>
           </section>
-
-          {settingsPath && (
-            <div className="setting-note">
-              设置文件：<code>{settingsPath}</code>
-            </div>
-          )}
         </div>
         <div className="modal-actions">
           <button type="button" className="btn primary" onClick={requestClose}>
@@ -913,10 +886,6 @@ export function PiConfigCards({
           </span>
         )}
       </div>
-      <div className="setting-note">
-        只读展示当前项目所用 Pi
-        的配置，密钥已脱敏。要修改请用编辑器打开，改动在新会话中生效。
-      </div>
       {loading && <div className="muted">正在读取…</div>}
       {PI_CONFIG_FILES.map(({ kind, name, description }) => {
         const entry = files[kind];
@@ -938,16 +907,18 @@ export function PiConfigCards({
             key={kind}
           >
             <div className="pi-config-card-head">
-              <span className="pi-config-name">{name}</span>
+              <span className="pi-config-name" title={description}>
+                {name}
+              </span>
               <span className="pi-config-state">{state}</span>
             </div>
-            <div className="pi-config-description">{description}</div>
             {failure ? (
               <div className="row-error" role="alert">
                 {failure}
               </div>
-            ) : config?.exists ? (
-              lines.length ? (
+            ) : config?.exists && lines.length ? (
+              <details className="pi-config-details">
+                <summary>摘要</summary>
                 <ul className="pi-config-lines">
                   {lines.map((line) => (
                     <li key={line}>
@@ -955,38 +926,37 @@ export function PiConfigCards({
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <div className="muted">文件为空</div>
-              )
-            ) : config ? (
-              <div className="muted">这个文件还不存在</div>
+              </details>
             ) : null}
             {config && (
               <div className="pi-config-actions">
                 <button
                   type="button"
-                  className="btn"
+                  className="btn ghost"
+                  aria-label="用默认程序打开"
                   disabled={!config.exists}
                   onClick={() => void openWith("openPath", config.path)}
                 >
-                  用默认程序打开
+                  打开
                 </button>
                 <button
                   type="button"
-                  className="btn"
+                  className="btn ghost"
+                  aria-label="在资源管理器中显示"
                   disabled={!config.exists}
                   onClick={() => void openWith("revealItemInDir", config.path)}
                 >
-                  在资源管理器中显示
+                  目录
                 </button>
                 {onReveal && (
                   <button
                     type="button"
-                    className="btn"
+                    className="btn ghost"
+                    aria-label="在预览中打开"
                     disabled={!config.exists}
                     onClick={() => onReveal(config.path)}
                   >
-                    在预览中打开
+                    预览
                   </button>
                 )}
               </div>
@@ -1047,10 +1017,6 @@ function PiSetupsEditor({
   };
   return (
     <section className="setup-section" aria-label="Pi 配置">
-      <div className="setting-note">
-        按项目使用不同的 Pi。agent 目录会作为该项目的
-        PI_CODING_AGENT_DIR，会话也从那里读取。已打开的会话要关掉重开才换配置。
-      </div>
       {setups.map((setup, index) => (
         <div className="setup-card" key={index}>
           <label className="setting-row">
@@ -1262,10 +1228,11 @@ export function SearchDialog({
               正则
             </label>
           </div>
-          <p className="setting-note">
-            不搜索工具输出。每条消息只显示第一处匹配。
-            {searching ? " 正在搜索…" : hits.length ? ` ${hits.length} 条` : ""}
-          </p>
+          {(searching || hits.length > 0) && (
+            <p className="setting-note search-status">
+              {searching ? "搜索中…" : `${hits.length} 条结果`}
+            </p>
+          )}
           {error && (
             <p className="setting-note" role="alert">
               {error}

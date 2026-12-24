@@ -251,11 +251,8 @@ export function Composer({
             ref={textareaRef}
             className="composer-input"
             aria-label="消息"
-            placeholder={
-              sessionId
-                ? "输入消息，Enter 发送，Shift+Enter 换行；@ 可引用项目文件"
-                : "先打开一个会话"
-            }
+            placeholder={sessionId ? "输入消息…" : "先打开一个会话"}
+            title="Enter 发送 · Shift+Enter 换行 · @ 引用文件"
             value={draft.text}
             rows={2}
             disabled={inputDisabled}
@@ -339,7 +336,9 @@ export function Composer({
                     {item.isDir ? "/" : ""}
                   </span>
                   {(item.relative.includes("/") || item.isDir) && (
-                    <span className="composer-mention-path">{item.relative}</span>
+                    <span className="composer-mention-path">
+                      {item.relative}
+                    </span>
                   )}
                 </button>
               ))}
@@ -385,36 +384,33 @@ export function Composer({
             )}
           </div>
           <div className="composer-bar-right">
-            <span className="composer-hint">
-              {stopping
-                ? "正在停止并取回排队文字…"
-                : reading
-                  ? "正在读取图片…"
-                  : busy
-                    ? "Enter 追加 · Esc 停止"
-                    : "Enter 发送"}
-            </span>
+            {(stopping || reading) && (
+              <span className="composer-hint">
+                {stopping ? "停止中…" : "读取图片…"}
+              </span>
+            )}
             {busy && (
               <button
                 type="button"
                 className="btn ghost composer-stop-btn"
                 onClick={onAbort}
                 disabled={stopping}
-                title="清空队列，将排队文字取回输入框，并中断当前任务；排队图片需重新添加"
+                aria-label="停止"
+                title="停止并取回排队文字"
               >
                 <IconStop size={12} />
-                {stopping ? "停止中…" : "停止"}
               </button>
             )}
             {busy && (
               <button
                 type="button"
-                className="btn ghost"
+                className="btn ghost composer-later-btn"
                 onClick={() => void submit(true)}
                 disabled={cannotSubmit}
-                title="等当前任务及其工具调用全部结束后再处理这条消息"
+                aria-label="稍后跟进"
+                title="当前任务结束后再处理"
               >
-                稍后跟进
+                稍后
               </button>
             )}
             <button
@@ -422,14 +418,16 @@ export function Composer({
               className={`btn composer-send-btn ${busy ? "secondary" : "primary"}`}
               onClick={() => void submit()}
               disabled={cannotSubmit}
+              aria-label={busy ? "追加指令" : "发送"}
               title={
-                busy
-                  ? "当前响应和工具调用结束后、下一次模型请求前处理这条指令"
-                  : "发送消息"
+                pending
+                  ? "提交中…"
+                  : busy
+                    ? "追加指令（Enter）"
+                    : "发送（Enter）"
               }
             >
-              <IconSend size={13} />
-              {pending ? "提交中…" : busy ? "追加指令" : "发送"}
+              <IconSend size={14} />
             </button>
           </div>
         </div>
@@ -454,9 +452,6 @@ function QueueSummary({
     <details className="queue-summary">
       <summary>
         <span>排队消息 · {count}</span>
-        <span className="queue-summary-hint">
-          {queues ? "展开查看" : "等待队列详情"}
-        </span>
       </summary>
       {queues ? (
         <div className="queue-groups">
@@ -468,7 +463,6 @@ function QueueSummary({
           Pi 尚未提供排队文本；停止时仍会尝试取回。
         </p>
       )}
-      <p className="queue-note">停止会取回排队文字；排队图片需重新添加。</p>
     </details>
   );
 }
@@ -523,7 +517,6 @@ export function ContextRing({
           strokeDashoffset={offset}
         />
       </svg>
-      <span className="ring-label">{Math.round(value)}%</span>
     </>
   );
 

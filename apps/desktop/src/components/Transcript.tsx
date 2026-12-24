@@ -5,7 +5,6 @@ import {
   ThinkingBlockView,
   ToolCard,
   revealInPreview,
-  summarizeArgs,
 } from "./Markdown";
 import { copyText } from "../lib/clipboard";
 import { deriveSessionTitle, isClipboardImageLine } from "../lib/transcript";
@@ -476,11 +475,6 @@ export function Transcript({
         <div ref={scrollRef} className="transcript empty">
           <div className="empty-card">
             <h2>开始对话</h2>
-            <p>选择左侧的项目或会话开始；也可以直接在下方输入。</p>
-            <p className="muted">
-              运行中：Enter 追加指令，「稍后跟进」等当前任务结束；Esc
-              停止并取回排队文字。
-            </p>
           </div>
         </div>
       </div>
@@ -597,9 +591,6 @@ export function Transcript({
                 <span>
                   {preview.index + 1} / {turns.length}
                 </span>
-                <span>
-                  {preview.index === currentTurn ? "当前位置" : "点击跳转"}
-                </span>
               </div>
             </div>
           )}
@@ -684,14 +675,7 @@ const Row = memo(function Row({
                   text={block.thinking}
                   streaming={item.streaming}
                 />
-              ) : (
-                <div key={index} className="tool-badge">
-                  <span className="tool-badge-name">{block.name}</span>
-                  <span className="tool-badge-args">
-                    {summarizeArgs(block.arguments)}
-                  </span>
-                </div>
-              ),
+              ) : null,
             )}
             {item.errorMessage && (
               <div className="row-error">{item.errorMessage}</div>
@@ -708,10 +692,11 @@ const Row = memo(function Row({
                     type="button"
                     className="row-action"
                     disabled={busy || !onNavigate}
-                    title="把会话回到这个回答，后面的记录留在树上"
+                    aria-label="从这里继续"
+                    title="回到这条回答继续（后续记录保留在会话树）"
                     onClick={() => onNavigate?.(item.entryId!, null)}
                   >
-                    从这里继续
+                    回退
                   </button>
                   <button
                     type="button"
@@ -823,12 +808,9 @@ function CopyAnswerButton({ blocks }: { blocks: AssistantBlock[] }) {
           ? "复制失败，请手动选择文本"
           : "复制回答正文（不含思考过程）"
       }
+      aria-label="复制回答"
     >
-      {state === "error"
-        ? "复制失败"
-        : state === "done"
-          ? "已复制"
-          : "复制回答"}
+      {state === "error" ? "失败" : state === "done" ? "已复制" : "复制"}
     </button>
   );
 }
@@ -852,9 +834,15 @@ function BashCard({
         aria-expanded={open}
         title={item.output ? "展开或折叠 Bash 输出" : "没有输出"}
       >
+        <span
+          className={`tool-dot ${failed ? "tool-dot-error" : "tool-dot-ok"}`}
+          aria-hidden="true"
+        />
         <span className="tool-name">bash</span>
         <span className="tool-summary">{item.command}</span>
-        <span className="tool-meta">退出码 {item.exitCode ?? "?"}</span>
+        {failed && (
+          <span className="tool-meta">退出码 {item.exitCode ?? "?"}</span>
+        )}
         <span className="tool-caret" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>

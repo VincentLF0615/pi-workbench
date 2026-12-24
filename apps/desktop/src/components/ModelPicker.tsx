@@ -204,8 +204,8 @@ export function ModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         title={disabled ? "会话已断开" : "选择模型（Ctrl+Shift+M）"}
+        aria-label={`选择模型：${model?.name || model?.id || "未选择"}`}
       >
-        <span className="model-trigger-label">选择模型</span>
         <span className="model-name">
           {model?.name || model?.id || "打开会话后选择"}
         </span>
@@ -229,7 +229,6 @@ export function ModelPicker({
             <div className="model-dialog-heading">
               <div>
                 <h2 id={titleId}>选择模型</h2>
-                <p>选好模型和思考强度后，点击确定应用到当前会话</p>
               </div>
               <button
                 type="button"

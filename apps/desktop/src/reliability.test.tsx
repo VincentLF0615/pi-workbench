@@ -790,10 +790,10 @@ describe("sidebar history opens browser-style tabs", () => {
     );
     expect(row.closest(".session-row")?.className).toContain("open");
     expect(row.closest(".session-row")?.className).toContain("active");
-    const opened = Array.from(
-      document.querySelectorAll(".sidebar-section"),
-    ).find((section) => section.textContent?.includes("已打开"));
-    expect(opened?.querySelector(".count")?.textContent).toBe("2");
+    expect(document.querySelector(".sidebar")?.textContent).not.toContain(
+      "已打开",
+    );
+    expect(document.querySelector(".tabs")?.textContent).toContain("历史目标");
   });
 });
 
@@ -1532,9 +1532,9 @@ it("groups low-frequency toolbar actions into the session menu", async () => {
   expect(screen.queryByRole("button", { name: "压缩" })).toBeNull();
   expect(screen.queryByRole("button", { name: "托盘" })).toBeNull();
   const dock = screen.getByRole("button", { name: "面板" });
-  expect(dock.getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(dock);
   expect(dock.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(dock);
+  expect(dock.getAttribute("aria-pressed")).toBe("true");
   const tree = screen.getByRole("button", { name: "会话树" });
   expect(tree.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(tree);
@@ -2721,7 +2721,11 @@ describe("welcome submission", () => {
     );
     expect(mocks.api.defaultProjectDir).toHaveBeenCalled();
     await screen.findByLabelText("消息");
-    expect(mocks.api.listFiles).toHaveBeenCalledWith("C:/project", null, 1);
+    expect(mocks.api.listFiles).not.toHaveBeenCalledWith("C:/project", null, 1);
+    fireEvent.click(screen.getByRole("button", { name: "面板" }));
+    await waitFor(() =>
+      expect(mocks.api.listFiles).toHaveBeenCalledWith("C:/project", null, 1),
+    );
 
     fireEvent.click(document.querySelector(".tab .session-close")!);
     const reopened = (await screen.findByLabelText(
@@ -2775,6 +2779,9 @@ describe("preview and command errors", () => {
     });
     render(<App />);
     await screen.findByLabelText("消息");
+    expect(document.querySelector(".dock")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "面板" }));
+    expect(document.querySelector(".dock")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "面板" }));
     expect(document.querySelector(".dock")).toBeNull();
 
@@ -2820,6 +2827,7 @@ describe("preview and command errors", () => {
     );
     render(<App />);
     await screen.findByLabelText("消息");
+    fireEvent.click(screen.getByRole("button", { name: "面板" }));
     expect((await screen.findByText("2")).className).toBe("dock-badge");
 
     act(() => {
@@ -2852,9 +2860,11 @@ describe("preview and command errors", () => {
       expect(mocks.api.openSession).toHaveBeenCalledWith("C:/other", undefined),
     );
     await waitFor(() =>
-      expect(document.querySelector(".status-project")?.textContent).toBe(
-        "C:/other",
-      ),
+      expect(
+        document
+          .querySelector(".tab.active .tab-select")
+          ?.getAttribute("title"),
+      ).toContain("C:/other"),
     );
     expect(screen.queryByText(/contents of C:\/project\/edit.txt/)).toBeNull();
     expect(document.querySelector(".dock-badge")).toBeNull();
@@ -3767,6 +3777,65 @@ describe("v0.1.2 workbench polish", () => {
     render(<App />);
     await screen.findByLabelText("消息");
     expect(document.querySelector(".body-main .composer")).not.toBeNull();
+    expect(document.querySelector(".body > .dock")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "面板" }));
     expect(document.querySelector(".body > .dock")).not.toBeNull();
+  });
+});
+
+describe("minimal workspace chrome", () => {
+  it("omits instructional copy, cost strip, and duplicate open-session chrome at rest", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    render(<App />);
+    const input = (await screen.findByLabelText("消息")) as HTMLTextAreaElement;
+
+    expect(input.placeholder).toBe("输入消息…");
+    expect(document.querySelector(".workspace-header")).not.toBeNull();
+    expect(document.querySelector(".toolbar")).toBeNull();
+    expect(document.querySelector(".status-tokens")).toBeNull();
+    expect(document.querySelector(".toolbar-cost")).toBeNull();
+    expect(document.querySelector(".composer-hint")).toBeNull();
+    expect(document.querySelector(".body > .dock")).toBeNull();
+    expect(screen.queryByText("你的编程工作台")).toBeNull();
+    expect(screen.queryByText("已打开")).toBeNull();
+  });
+
+  it("shows tool calls as a single quiet row without a duplicate badge", () => {
+    const { container } = render(
+      <Transcript
+        busy={false}
+        items={[
+          {
+            kind: "assistant",
+            id: "a1",
+            blocks: [
+              {
+                type: "toolCall",
+                id: "t1",
+                name: "read",
+                arguments: { path: "src/main.rs" },
+              },
+            ],
+            streaming: false,
+          },
+          {
+            kind: "tool",
+            id: "tool-1",
+            toolCallId: "t1",
+            name: "read",
+            args: { path: "src/main.rs" },
+            state: "ok",
+            isError: false,
+          },
+        ]}
+      />,
+    );
+
+    expect(container.querySelectorAll(".tool-card")).toHaveLength(1);
+    expect(container.querySelectorAll(".tool-badge")).toHaveLength(0);
+    expect(screen.queryByText("完成")).toBeNull();
   });
 });

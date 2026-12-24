@@ -1,6 +1,7 @@
 import { Transcript } from "./Transcript";
 import { Composer, ExtensionDialogs } from "./Composer";
 import { ModelPicker } from "./ModelPicker";
+import { ExtensionWidgets } from "./Dock";
 import type { SessionRuntime } from "../lib/store";
 import type { Draft, ImageContent } from "../lib/types";
 
@@ -22,6 +23,7 @@ export function SessionColumn({
   onAbort,
   onAnswer,
   onConfigureModel,
+  contextControls,
   treePanel,
 }: {
   runtime: SessionRuntime;
@@ -47,6 +49,7 @@ export function SessionColumn({
     modelId: string,
     thinkingLevel: string,
   ) => Promise<void>;
+  contextControls?: React.ReactNode;
   treePanel?: React.ReactNode;
 }) {
   return (
@@ -67,6 +70,7 @@ export function SessionColumn({
       />
       {focused && treeOpen && treePanel}
       <ExtensionDialogs requests={runtime.uiRequests} onAnswer={onAnswer} />
+      <ExtensionWidgets widgets={runtime.extensionWidgets} />
       <Composer
         key={runtime.info.id}
         sessionId={runtime.info.id}
@@ -85,14 +89,17 @@ export function SessionColumn({
         onFollowUp={onFollowUp}
         onAbort={onAbort}
         footer={
-          <ModelPicker
-            sessionId={runtime.info.id}
-            busy={runtime.busy}
-            disabled={runtime.info.closed || !runtime.state}
-            model={runtime.state?.model}
-            thinkingLevel={runtime.state?.thinkingLevel}
-            onApply={onConfigureModel}
-          />
+          <div className="composer-model-row">
+            <ModelPicker
+              sessionId={runtime.info.id}
+              busy={runtime.busy}
+              disabled={runtime.info.closed || !runtime.state}
+              model={runtime.state?.model}
+              thinkingLevel={runtime.state?.thinkingLevel}
+              onApply={onConfigureModel}
+            />
+            {focused && contextControls}
+          </div>
         }
       />
     </div>

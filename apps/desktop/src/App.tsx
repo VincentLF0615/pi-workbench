@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSessions, projectDirFor, tabTitle } from "./lib/store";
 import { Sidebar, projectLabel } from "./components/Sidebar";
-import { formatTokens } from "./components/Transcript";
 import { ContextRing } from "./components/Composer";
 import { ContextStats } from "./components/ContextStats";
 import { SessionColumn } from "./components/SessionColumn";
@@ -12,6 +11,7 @@ import {
   IconDock,
   IconFolder,
   IconLaptop,
+  IconSearch,
   IconSend,
   IconSettings,
   IconSidebar,
@@ -110,7 +110,7 @@ export default function App() {
   const [splitId, setSplitId] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [dockOpen, setDockOpen] = useState(true);
+  const [dockOpen, setDockOpen] = useState(false);
   const [dockTab, setDockTab] = useState<DockTab>("files");
   const [sidebarDragWidth, setSidebarDragWidth] = useState<number | null>(null);
   const [dockDragWidth, setDockDragWidth] = useState<number | null>(null);
@@ -131,7 +131,7 @@ export default function App() {
   const [newTabPending, setNewTabPending] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
 
-  const sidebarWidth = sidebarDragWidth ?? store.settings?.sidebarWidth ?? 300;
+  const sidebarWidth = sidebarDragWidth ?? store.settings?.sidebarWidth ?? 256;
   const dockWidth = dockDragWidth ?? store.settings?.dockWidth ?? 320;
 
   // Refresh the right dock's git status badge automatically when a turn settles.
@@ -664,178 +664,148 @@ export default function App() {
         )}
         {error && <div className="banner error">{error}</div>}
 
-        {sessions.length > 0 && (
-          <div className="tabs" ref={tabsRef}>
-            {sessions.map((runtime) => {
-              const title = tabTitle(runtime);
-              return (
-                <div
-                  key={runtime.info.id}
-                  data-tab-id={runtime.info.id}
-                  className={`tab ${runtime.info.id === activeId ? "active" : ""}${runtime.opening ? " opening" : ""}`}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    openSessionMenu(
-                      runtime.info.id,
-                      event.clientX,
-                      event.clientY,
-                    );
-                  }}
-                  onAuxClick={(event) => {
-                    if (event.button === 1) {
-                      event.preventDefault();
-                      void store.closeSession(runtime.info.id);
-                    }
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="tab-select"
-                    onClick={() => store.setActiveId(runtime.info.id)}
-                    title={`${title}\n${runtime.info.projectDir}`}
-                    aria-current={
-                      runtime.info.id === activeId ? "page" : undefined
-                    }
-                  >
-                    <span
-                      className={`tab-dot ${runtime.busy ? "busy" : ""}${runtime.opening ? " opening" : ""}`}
-                    />
-                    <span className="tab-label">{title}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="tab-action"
-                    aria-label={`会话操作：${title}`}
-                    aria-haspopup="menu"
-                    title="会话操作"
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      openSessionMenu(runtime.info.id, rect.right, rect.bottom);
-                    }}
-                  >
-                    ⋯
-                  </button>
-                  <button
-                    type="button"
-                    className="session-close"
-                    aria-label={`关闭会话：${title}`}
-                    onClick={() => void store.closeSession(runtime.info.id)}
-                    title="关闭会话（Ctrl+W）"
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })}
-            <button
-              type="button"
-              className="tab-new"
-              aria-label="新建会话标签"
-              title="新建会话（当前项目）"
-              onClick={() => void newSessionTab()}
-              disabled={newTabPending}
-            >
-              +
-            </button>
-          </div>
-        )}
-
         {active ? (
           <>
-            <header className="toolbar">
-              <div className="toolbar-left">
+            <header className="workspace-header">
+              <button
+                type="button"
+                className={`btn ghost toolbar-icon-btn ${sidebarOpen ? "active" : ""}`}
+                onClick={() => setSidebarOpen((open) => !open)}
+                aria-pressed={sidebarOpen}
+                aria-label={sidebarOpen ? "收起侧栏" : "展开侧栏"}
+                title="切换侧栏（Ctrl+\）"
+              >
+                <IconSidebar size={15} />
+              </button>
+              <div className="tabs" ref={tabsRef}>
+                {sessions.map((runtime) => {
+                  const title = tabTitle(runtime);
+                  return (
+                    <div
+                      key={runtime.info.id}
+                      data-tab-id={runtime.info.id}
+                      className={`tab ${runtime.info.id === activeId ? "active" : ""}${runtime.opening ? " opening" : ""}`}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        openSessionMenu(
+                          runtime.info.id,
+                          event.clientX,
+                          event.clientY,
+                        );
+                      }}
+                      onAuxClick={(event) => {
+                        if (event.button === 1) {
+                          event.preventDefault();
+                          void store.closeSession(runtime.info.id);
+                        }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="tab-select"
+                        onClick={() => store.setActiveId(runtime.info.id)}
+                        title={`${title}\n${runtime.info.projectDir}`}
+                        aria-current={
+                          runtime.info.id === activeId ? "page" : undefined
+                        }
+                      >
+                        <span
+                          className={`tab-dot ${runtime.busy ? "busy" : ""}${runtime.opening ? " opening" : ""}`}
+                        />
+                        <span className="tab-label">{title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="tab-action"
+                        aria-label={`会话操作：${title}`}
+                        aria-haspopup="menu"
+                        title="会话操作"
+                        onClick={(event) => {
+                          const rect =
+                            event.currentTarget.getBoundingClientRect();
+                          openSessionMenu(
+                            runtime.info.id,
+                            rect.right,
+                            rect.bottom,
+                          );
+                        }}
+                      >
+                        ⋯
+                      </button>
+                      <button
+                        type="button"
+                        className="session-close"
+                        aria-label={`关闭会话：${title}`}
+                        onClick={() => void store.closeSession(runtime.info.id)}
+                        title="关闭会话（Ctrl+W）"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
                 <button
                   type="button"
-                  className={`btn ghost toolbar-icon-btn ${sidebarOpen ? "active" : ""}`}
-                  onClick={() => setSidebarOpen((open) => !open)}
-                  aria-pressed={sidebarOpen}
-                  aria-label={sidebarOpen ? "收起侧栏" : "展开侧栏"}
-                  title="切换侧栏（Ctrl+\）"
+                  className="tab-new"
+                  aria-label="新建会话标签"
+                  title="新建会话（当前项目）"
+                  onClick={() => void newSessionTab()}
+                  disabled={newTabPending}
                 >
-                  <IconSidebar size={15} />
+                  +
                 </button>
-                <ContextRing
-                  percent={active.stats?.percent}
-                  tokens={active.stats?.tokens}
-                  contextWindow={active.stats?.contextWindow}
-                  onClick={() => {
-                    setStatsOpen((open) => {
-                      if (!open) void store.refreshState();
-                      return !open;
-                    });
-                  }}
-                />
-                {statsOpen && active.sessionStats && (
-                  <ContextStats
-                    stats={active.sessionStats}
-                    onClose={() => setStatsOpen(false)}
-                  />
-                )}
-                {active.stats?.cost != null && (
-                  <span className="toolbar-cost" title="本次会话累计费用">
-                    ${active.stats.cost.toFixed(4)}
-                  </span>
-                )}
               </div>
-              <div className="toolbar-right">
+              <div className="toolbar-right header-actions">
                 <PiUpdateBadge
                   update={piUpdate}
                   onOpenSettings={() => setSettingsOpen(true)}
                 />
                 <button
                   type="button"
-                  className="btn ghost btn-icon-text"
+                  className="btn ghost toolbar-icon-btn"
                   onClick={openPalette}
+                  aria-label="命令"
                   title="命令面板（Ctrl+K）"
                 >
-                  <IconCommand size={14} />
-                  命令
+                  <IconCommand size={15} />
                 </button>
                 <button
                   type="button"
-                  className={`btn ghost btn-icon-text ${treeOpen ? "active" : ""}`}
+                  className={`btn ghost toolbar-icon-btn ${treeOpen ? "active" : ""}`}
                   onClick={() => setTreeOpen(!treeOpen)}
                   aria-pressed={treeOpen}
+                  aria-label="会话树"
                   title="会话树"
                 >
-                  <IconTree size={14} />
-                  会话树
+                  <IconTree size={15} />
                 </button>
                 <button
                   type="button"
-                  className={`btn ghost btn-icon-text ${splitRuntime ? "active" : ""}`}
-                  onClick={() => void toggleSplit()}
-                  aria-pressed={Boolean(splitRuntime)}
-                  title={splitRuntime ? "取消分屏" : "双会话分屏"}
-                >
-                  分屏
-                </button>
-                <button
-                  type="button"
-                  className={`btn ghost btn-icon-text ${dockOpen ? "active" : ""}`}
+                  className={`btn ghost toolbar-icon-btn ${dockOpen ? "active" : ""}`}
                   onClick={() => setDockOpen(!dockOpen)}
                   aria-pressed={dockOpen}
+                  aria-label="面板"
                   title="右侧工作台（Ctrl+B）"
                 >
-                  <IconDock size={14} />
-                  面板
+                  <IconDock size={15} />
                 </button>
                 <button
                   type="button"
-                  className="btn ghost btn-icon-text"
+                  className="btn ghost toolbar-icon-btn"
                   onClick={() => setSearchOpen(true)}
+                  aria-label="搜索"
                   title="搜索会话（Ctrl+Shift+F）"
                 >
-                  搜索
+                  <IconSearch size={15} />
                 </button>
                 <button
                   type="button"
-                  className="btn ghost btn-icon-text"
+                  className="btn ghost toolbar-icon-btn"
                   onClick={() => setSettingsOpen(true)}
+                  aria-label="设置"
                   title="设置"
                 >
-                  <IconSettings size={14} />
-                  设置
+                  <IconSettings size={15} />
                 </button>
               </div>
             </header>
@@ -889,6 +859,27 @@ export default function App() {
                           thinkingLevel,
                         )
                       }
+                      contextControls={
+                        <div className="composer-context-wrap">
+                          <ContextRing
+                            percent={active.stats?.percent}
+                            tokens={active.stats?.tokens}
+                            contextWindow={active.stats?.contextWindow}
+                            onClick={() => {
+                              setStatsOpen((open) => {
+                                if (!open) void store.refreshState();
+                                return !open;
+                              });
+                            }}
+                          />
+                          {statsOpen && active.sessionStats && (
+                            <ContextStats
+                              stats={active.sessionStats}
+                              onClose={() => setStatsOpen(false)}
+                            />
+                          )}
+                        </div>
+                      }
                       treePanel={
                         <SessionTreePanel
                           tree={runtime.tree}
@@ -916,7 +907,6 @@ export default function App() {
                   <Dock
                     projectDir={active.info.projectDir}
                     sessionId={active.info.id}
-                    widgets={active.extensionWidgets}
                     tab={dockTab}
                     onTab={setDockTab}
                     onReveal={revealInPreview}
@@ -943,31 +933,22 @@ export default function App() {
               )}
             </div>
 
-            {active.stats?.totalTokens != null && (
+            {extensionStatuses.length > 0 && (
               <footer
-                className="statusbar"
+                className="statusbar extension-statusbar"
                 title={`pid ${active.info.pid} · ${active.info.launchSource}${
                   active.state?.sessionFile
                     ? `\n${active.state.sessionFile}`
                     : ""
                 }`}
               >
-                <span className="status-project">{active.info.projectDir}</span>
-                {extensionStatuses.length > 0 && (
-                  <span
-                    className="status-extension"
-                    title={extensionStatuses.join("\n")}
-                  >
-                    {extensionStatuses[0]}
-                    {extensionStatuses.length > 1
-                      ? ` +${extensionStatuses.length - 1}`
-                      : ""}
-                  </span>
-                )}
-                <span className="status-tokens">
-                  tokens {formatTokens(active.stats.totalTokens!)}
-                  {active.stats.contextWindow
-                    ? ` / ${formatTokens(active.stats.contextWindow)}`
+                <span
+                  className="status-extension"
+                  title={extensionStatuses.join("\n")}
+                >
+                  {extensionStatuses[0]}
+                  {extensionStatuses.length > 1
+                    ? ` +${extensionStatuses.length - 1}`
                     : ""}
                 </span>
               </footer>
@@ -975,8 +956,8 @@ export default function App() {
           </>
         ) : (
           <div className="placeholder">
-            {!sidebarOpen && (
-              <div className="welcome-topbar">
+            <div className="welcome-topbar">
+              {!sidebarOpen ? (
                 <button
                   type="button"
                   className="btn ghost toolbar-icon-btn"
@@ -986,119 +967,106 @@ export default function App() {
                 >
                   <IconSidebar size={15} />
                 </button>
-              </div>
-            )}
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                className="btn ghost toolbar-icon-btn"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="设置"
+                title="设置"
+              >
+                <IconSettings size={15} />
+              </button>
+            </div>
             {loading ? (
               <p>正在加载…</p>
             ) : (
-              <>
-                <div className="welcome-card">
-                  <div className="welcome-status">
-                    <div className="welcome-pill">
-                      <span className="welcome-pill-dot" aria-hidden="true" />
-                      {install?.found
-                        ? `Pi ${install.version ?? ""} 已就绪`
-                        : piUpdate?.phase === "installing"
-                          ? "正在从官网安装 Pi…"
-                          : "未检测到 Pi"}
-                    </div>
-                    <PiUpdateBadge
-                      update={piUpdate}
-                      onOpenSettings={() => setSettingsOpen(true)}
-                    />
-                  </div>
-                  <h1 className="welcome-title">我们要构建什么？</h1>
+              <div className="welcome-card">
+                <PiUpdateBadge
+                  update={piUpdate}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                />
+                <h1 className="welcome-title">想做什么？</h1>
+                {!install?.found && (
                   <p className="welcome-sub">
-                    {install?.found
-                      ? "直接输入即可开始，默认在你的用户目录工作；也可从下方快速切入最近项目"
-                      : piUpdate?.phase === "installing"
-                        ? "安装完成后会自动刷新，无需重启工作台"
-                        : "可从上方一键从官网安装，或设置 PI_EXECUTABLE"}
+                    {piUpdate?.phase === "installing"
+                      ? "正在安装 Pi…"
+                      : "未检测到 Pi"}
                   </p>
-                  <form
-                    className="welcome-composer"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void startHomeSession(welcomeText);
+                )}
+                <form
+                  className="welcome-composer"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void startHomeSession(welcomeText);
+                  }}
+                >
+                  <textarea
+                    value={welcomeText}
+                    rows={2}
+                    placeholder="输入消息…"
+                    aria-label="开始新对话"
+                    onChange={(event) => setWelcomeText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void startHomeSession(welcomeText);
+                      }
                     }}
-                  >
-                    <textarea
-                      value={welcomeText}
-                      rows={2}
-                      placeholder="随心输入，Enter 开始，Shift+Enter 换行…"
-                      aria-label="开始新对话"
-                      onChange={(event) => setWelcomeText(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "Enter" &&
-                          !event.shiftKey &&
-                          !event.nativeEvent.isComposing
-                        ) {
-                          event.preventDefault();
-                          void startHomeSession(welcomeText);
-                        }
-                      }}
-                      disabled={startingHome}
-                    />
-                    <div className="welcome-composer-bar">
-                      <span
-                        className="welcome-context"
-                        title="默认在你的用户目录开始；左侧可选具体项目"
-                      >
-                        <IconLaptop size={13} />
-                        此计算机
-                      </span>
-                      <button
-                        type="submit"
-                        className="btn primary btn-icon-text"
-                        disabled={!welcomeText.trim() || startingHome}
-                      >
-                        <IconSend size={13} />
-                        {startingHome ? "启动中…" : "开始"}
-                      </button>
-                    </div>
-                  </form>
-                  {welcomeError && (
-                    <p className="welcome-error" role="alert">
-                      {welcomeError}
-                    </p>
-                  )}
-                  {store.projects.length > 0 && (
-                    <div className="welcome-recent" aria-label="最近项目">
-                      <div className="welcome-recent-title">最近项目</div>
-                      <div className="welcome-recent-grid">
-                        {store.projects.slice(0, 4).map((group) => (
-                          <button
-                            key={group.cwd}
-                            type="button"
-                            className="welcome-project-chip"
-                            title={group.cwd}
-                            onClick={() => void store.openProject(group.cwd)}
-                          >
-                            <IconFolder size={13} />
-                            <span className="truncate">
-                              {projectLabel(group.cwd)}
-                            </span>
-                            <span className="welcome-project-count">
-                              {group.sessions.length}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <p className="muted welcome-footer-links">
-                    左侧「打开项目…」可选择具体项目目录 ·{" "}
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => setSettingsOpen(true)}
+                    disabled={startingHome}
+                  />
+                  <div className="welcome-composer-bar">
+                    <span
+                      className="welcome-context"
+                      title="默认在用户主目录开始"
                     >
-                      设置
+                      <IconLaptop size={13} />
+                      本机
+                    </span>
+                    <button
+                      type="submit"
+                      className="btn primary welcome-send-btn"
+                      aria-label="开始"
+                      title="开始（Enter）"
+                      disabled={!welcomeText.trim() || startingHome}
+                    >
+                      <IconSend size={14} />
                     </button>
+                  </div>
+                </form>
+                {welcomeError && (
+                  <p className="welcome-error" role="alert">
+                    {welcomeError}
                   </p>
-                </div>
-              </>
+                )}
+                {store.projects.length > 0 && (
+                  <div className="welcome-recent" aria-label="最近项目">
+                    <div className="welcome-recent-title">最近项目</div>
+                    <div className="welcome-recent-grid">
+                      {store.projects.slice(0, 4).map((group) => (
+                        <button
+                          key={group.cwd}
+                          type="button"
+                          className="welcome-project-chip"
+                          title={group.cwd}
+                          onClick={() => void store.openProject(group.cwd)}
+                        >
+                          <IconFolder size={14} />
+                          <span className="truncate">
+                            {projectLabel(group.cwd)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

@@ -3,7 +3,7 @@ import { open as openDirectory } from "@tauri-apps/plugin-dialog";
 
 import { api } from "../lib/api";
 import type { ProjectGroupInfo, SessionFileInfo } from "../lib/types";
-import { sessionPathKey, tabTitle, type SessionRuntime } from "../lib/store";
+import { sessionPathKey, type SessionRuntime } from "../lib/store";
 import piMark from "../assets/pi-mark.png";
 import { IconFolder, IconPathInput, IconPlus, IconSearch } from "./Icons";
 
@@ -21,9 +21,7 @@ export function Sidebar({
   projects,
   sessions,
   activeId,
-  onSelect,
   onOpen,
-  onClose,
   newSessionProjectDir,
   onNewSession,
 }: {
@@ -83,6 +81,10 @@ export function Sidebar({
     ]),
   );
 
+  const activeProjectDir = sessions.find(
+    (session) => session.info.id === activeId,
+  )?.info.projectDir;
+
   const filtered = projects
     .map((group) => ({
       ...group,
@@ -99,15 +101,12 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-brand">
         <img src={piMark} alt="" />
-        <div>
-          <strong>Pi Workbench</strong>
-          <small>你的编程工作台</small>
-        </div>
+        <strong>Pi</strong>
       </div>
       <div className="sidebar-top">
         <button
           type="button"
-          className="btn primary block btn-icon-text"
+          className="btn ghost sidebar-new-btn"
           onClick={() => {
             if (newSessionProjectDir) onNewSession(newSessionProjectDir);
             else void chooseProject();
@@ -119,12 +118,13 @@ export function Sidebar({
         </button>
         <button
           type="button"
-          className="btn ghost block btn-icon-text"
+          className="btn ghost sidebar-folder-btn"
           onClick={() => void chooseProject()}
           disabled={picking}
+          aria-label="打开项目…"
+          title={picking ? "选择中…" : "打开项目…"}
         >
           <IconFolder size={14} />
-          {picking ? "选择中…" : "打开项目…"}
         </button>
         <button
           type="button"
@@ -190,7 +190,7 @@ export function Sidebar({
         <IconSearch size={13} className="sidebar-search-icon" />
         <input
           className="input search"
-          placeholder="搜索会话…"
+          placeholder="搜索"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -207,60 +207,22 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-scroll">
-        {sessions.length > 0 && (
-          <Section title="已打开" count={sessions.length}>
-            {sessions.map((runtime) => (
-              <div
-                key={runtime.info.id}
-                className={`session-row ${runtime.info.id === activeId ? "active" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="session-select"
-                  onClick={() => onSelect(runtime.info.id)}
-                  title={tabTitle(runtime)}
-                  aria-current={
-                    runtime.info.id === activeId ? "page" : undefined
-                  }
-                >
-                  <span
-                    className={`session-dot ${runtime.busy ? "busy" : ""}`}
-                  />
-                  <span className="session-label">{tabTitle(runtime)}</span>
-                  {runtime.info.closed && (
-                    <span className="session-flag">已断开</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="session-close"
-                  onClick={() => onClose(runtime.info.id)}
-                  title="关闭会话"
-                  aria-label={`关闭会话：${tabTitle(runtime)}`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </Section>
-        )}
-
         {filtered.length === 0 && (
           <div className="sidebar-empty">
-            {query.trim() ? "没有匹配的会话" : "还没有历史会话"}
+            {query.trim() ? "没有匹配" : "暂无会话"}
           </div>
         )}
 
-        {filtered.map((group) => {
-          const isOpen = expanded[group.cwd] ?? group.sessions.length <= 6;
+        {filtered.map((group, index) => {
+          const isOpen =
+            expanded[group.cwd] ??
+            (activeProjectDir ? group.cwd === activeProjectDir : index === 0);
           const label = projectLabel(group.cwd);
           return (
             <Section
               key={group.cwd}
               title={label}
               fullTitle={group.cwd}
-              count={group.sessions.length}
-              collapsible
               open={isOpen}
               onToggle={() =>
                 setExpanded((current) => ({ ...current, [group.cwd]: !isOpen }))
@@ -293,9 +255,7 @@ export function Sidebar({
 function Section({
   title,
   fullTitle,
-  count,
   children,
-  collapsible,
   open,
   onToggle,
   onQuickNew,
@@ -303,9 +263,7 @@ function Section({
   title: string;
   /** Optional full path shown on hover when `title` is a shortened name. */
   fullTitle?: string;
-  count: number;
   children: React.ReactNode;
-  collapsible?: boolean;
   open?: boolean;
   onToggle?: () => void;
   onQuickNew?: () => void;
@@ -314,40 +272,30 @@ function Section({
   return (
     <div className="sidebar-section">
       <div className="sidebar-section-head">
-        {collapsible ? (
-          <div className="sidebar-section-row">
-            <button
-              type="button"
-              className="sidebar-section-title"
-              onClick={onToggle}
-              aria-expanded={open}
-            >
-              <span className="caret">{open ? "▾" : "▸"}</span>
-              <span className="truncate" title={hoverTitle}>
-                {title}
-              </span>
-              <span className="count">{count}</span>
-            </button>
-            {onQuickNew && (
-              <button
-                type="button"
-                className="sidebar-section-new"
-                onClick={onQuickNew}
-                title={`在 ${title} 中新建会话`}
-                aria-label={`在 ${title} 中新建会话`}
-              >
-                <IconPlus size={12} />
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="sidebar-section-title">
+        <div className="sidebar-section-row">
+          <button
+            type="button"
+            className="sidebar-section-title"
+            onClick={onToggle}
+            aria-expanded={open}
+          >
+            <span className="caret">{open ? "▾" : "▸"}</span>
             <span className="truncate" title={hoverTitle}>
               {title}
             </span>
-            <span className="count">{count}</span>
-          </div>
-        )}
+          </button>
+          {onQuickNew && (
+            <button
+              type="button"
+              className="sidebar-section-new"
+              onClick={onQuickNew}
+              title={`在 ${title} 中新建会话`}
+              aria-label={`在 ${title} 中新建会话`}
+            >
+              <IconPlus size={12} />
+            </button>
+          )}
+        </div>
       </div>
       {children}
     </div>
@@ -385,15 +333,11 @@ function SessionRow({
       <span className="session-label truncate">
         {session.preview || "（空会话）"}
       </span>
-      <span className="session-meta">
-        {opened && (
-          <span className="session-open-flag" title="已在标签栏打开">
-            已打开
-          </span>
-        )}
-        {session.messageCount > 0 && <span>{session.messageCount} 条</span>}
-        {when && <span>{when}</span>}
-      </span>
+      {when && (
+        <span className="session-meta" title={session.path}>
+          {when}
+        </span>
+      )}
     </button>
   );
 }

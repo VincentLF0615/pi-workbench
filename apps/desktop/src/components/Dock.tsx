@@ -32,7 +32,6 @@ export function Dock({
   onReveal,
   onMention,
   previewRequest,
-  widgets,
   width,
   refreshTick = 0,
 }: {
@@ -43,7 +42,7 @@ export function Dock({
   onReveal: (path: string) => void;
   onMention?: (path: string, isDir: boolean) => void;
   previewRequest: PreviewRequest | null;
-  widgets: Record<string, string[]>;
+  widgets?: Record<string, string[]>;
   width?: number;
   refreshTick?: number;
 }) {
@@ -245,7 +244,6 @@ export function Dock({
         </div>
         {tab === "logs" && <LogPane lines={logs} />}
       </div>
-      <ExtensionWidgets widgets={widgets} />
     </aside>
   );
 }
@@ -261,7 +259,6 @@ export function ExtensionWidgets({
   if (entries.length === 0) return null;
   return (
     <section className="extension-widgets" aria-label="扩展组件">
-      <div className="extension-widgets-title">扩展</div>
       {entries.map(([key, lines]) => (
         <div className="extension-widget" key={key} title={`扩展：${key}`}>
           {lines.map((line, index) => (
@@ -490,6 +487,7 @@ export function ChangesPanel({
   const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
   const [branches, setBranches] = useState<string[]>([]);
   const [newBranch, setNewBranch] = useState("");
+  const [branchFormOpen, setBranchFormOpen] = useState(false);
   const diffRequest = useRef(0);
 
   useEffect(() => {
@@ -636,6 +634,7 @@ export function ChangesPanel({
     if (!name || busy) return;
     if (await run(api.gitCreateBranch(dir, name), new Map())) {
       setNewBranch("");
+      setBranchFormOpen(false);
       setNotice(`已切换到 ${name}`);
     }
   };
@@ -659,30 +658,46 @@ export function ChangesPanel({
             ))}
           </select>
         </label>
-        <span className="changes-count">{git.files.length} 个改动</span>
+        <span className="changes-head-actions">
+          {git.files.length > 0 && (
+            <span className="changes-count">{git.files.length}</span>
+          )}
+          <button
+            type="button"
+            className="dock-icon-btn"
+            aria-label="新建分支"
+            title="新建分支"
+            onClick={() => setBranchFormOpen((open) => !open)}
+          >
+            +
+          </button>
+        </span>
       </div>
-      <form
-        className="changes-new-branch"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void makeBranch();
-        }}
-      >
-        <input
-          aria-label="新分支名"
-          placeholder="新分支"
-          value={newBranch}
-          disabled={busy}
-          onChange={(event) => setNewBranch(event.target.value)}
-        />
-        <button
-          type="submit"
-          className="btn ghost"
-          disabled={busy || !newBranch.trim()}
+      {branchFormOpen && (
+        <form
+          className="changes-new-branch"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void makeBranch();
+          }}
         >
-          创建
-        </button>
-      </form>
+          <input
+            aria-label="新分支名"
+            placeholder="分支名称"
+            value={newBranch}
+            disabled={busy}
+            onChange={(event) => setNewBranch(event.target.value)}
+            autoFocus
+          />
+          <button
+            type="submit"
+            className="btn ghost"
+            disabled={busy || !newBranch.trim()}
+          >
+            创建
+          </button>
+        </form>
+      )}
       {error && (
         <div className="dock-error changes-error" role="alert">
           {error}
@@ -761,7 +776,8 @@ export function ChangesPanel({
           className="commit-input"
           rows={2}
           aria-label="提交信息"
-          placeholder="提交信息（Ctrl+Enter 提交）"
+          placeholder="提交信息"
+          title="Ctrl+Enter 提交"
           value={message}
           disabled={busy}
           onChange={(event) => setMessage(event.target.value)}
@@ -781,13 +797,11 @@ export function ChangesPanel({
           }}
         />
         <div className="changes-commit-row">
-          <span className="changes-commit-hint">
-            {conflicts.length > 0
-              ? "存在合并冲突，解决后才能提交"
-              : canCommit
-                ? `${staged.length} 个文件已暂存`
-                : "勾选文件或点击「全部暂存」"}
-          </span>
+          {conflicts.length > 0 && (
+            <span className="changes-commit-hint">
+              存在合并冲突，解决后才能提交
+            </span>
+          )}
           <button
             type="button"
             className="btn primary"
@@ -1096,7 +1110,7 @@ export function PreviewPane({
   }, [saved]);
 
   if (!path) {
-    return <div className="dock-empty">在文件树或工具卡片里选择文件</div>;
+    return <div className="dock-empty">选择文件预览</div>;
   }
   if (error) return <div className="dock-error">{error}</div>;
   if (!file) return <div className="dock-empty">正在加载…</div>;
@@ -1171,10 +1185,15 @@ export function PreviewPane({
             </span>
           )}
         </span>
-        <span className="preview-lang">{language}</span>
+        <span className="preview-lang" title={language}>
+          {language}
+        </span>
         {file.truncated && (
-          <span className="preview-truncated">
-            已截断（共 {(file.total_bytes / 1024).toFixed(0)} KB）
+          <span
+            className="preview-truncated"
+            title={`共 ${(file.total_bytes / 1024).toFixed(0)} KB`}
+          >
+            截断
           </span>
         )}
         {edit ? (
@@ -1265,9 +1284,7 @@ export function PreviewPane({
       {!saveError && dirty && queued !== null && (
         // The header right above already carries the save and discard buttons.
         <div className="preview-bar" role="status">
-          <span className="preview-bar-text">
-            有未保存的修改。保存或点「放弃修改」后，会打开刚才选择的文件。
-          </span>
+          <span className="preview-bar-text">有未保存的修改</span>
         </div>
       )}
       {edit ? (
