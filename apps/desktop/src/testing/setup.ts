@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     openSession: vi.fn(),
     closeSession: vi.fn(),
     switchSession: vi.fn(),
+    searchSessions: vi.fn(),
     listSessions: vi.fn(),
     getSessionStats: vi.fn(),
     getState: vi.fn(),
@@ -175,6 +176,7 @@ export const settings: Settings = {
   fontFamily: "",
   sidebarWidth: 300,
   openSessions: [],
+  archivedSessions: [],
   lastProject: null,
   expandTools: false,
   logLevel: "info",
@@ -236,6 +238,7 @@ export function setupTestHooks() {
     mocks.api.listSessions.mockResolvedValue([base.info]);
     mocks.api.closeSession.mockResolvedValue(undefined);
     mocks.api.switchSession.mockResolvedValue(base);
+    mocks.api.searchSessions.mockResolvedValue([]);
     mocks.api.getSessionStats.mockResolvedValue(base.stats);
     mocks.api.getState.mockResolvedValue(base.state);
     mocks.api.getTree.mockResolvedValue({ tree: [] });

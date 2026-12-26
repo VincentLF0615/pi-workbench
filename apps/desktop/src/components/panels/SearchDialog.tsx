@@ -129,6 +129,11 @@ export function SearchDialog({
               {error}
             </p>
           )}
+          {!searching && !error && query.trim() && hits.length === 0 && (
+            <div className="dock-empty" role="status">
+              没有找到匹配的会话
+            </div>
+          )}
           <div className="search-hits">
             {hits.map((hit) => (
               <button
