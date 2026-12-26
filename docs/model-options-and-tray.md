@@ -7,7 +7,7 @@
 顶部模型按钮的小箭头已移除。
 
 `get_available_models` 在 Pi 返回的模型元数据上补充 `supportedThinkingLevels`。
-规则与本机 Pi 1.6.0 的 `getSupportedThinkingLevels` 一致：
+规则与本机 Pi 1.12.0 的 `getSupportedThinkingLevels` 一致：
 
 - 非思考模型仅支持 `off`，界面显示不支持思考的说明。
 - `thinkingLevelMap` 中的 `null` 表示明确不支持；GPT-6.2 的 `off` 与 `minimal` 因而不会显示。

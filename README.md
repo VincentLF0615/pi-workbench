@@ -144,7 +144,7 @@ pi-workbench/
   tools/verify-gui.mjs         对构建产物做 52 项端到端检查（WebView2 调试端口）
   tools/remote-build.mjs       交给局域网 Ubuntu 交叉编译并取回产物；tools/remote/ 是服务器端脚本
   tools/rpc-smoke.ps1          .NET 管道版协议冒烟（备用诊断）
-  docs/protocol-notes.md      pi 1.6.0 RPC 协议笔记
+  docs/protocol-notes.md      pi 1.12.0 RPC 协议笔记
 ```
 
 ## 快速开始
@@ -305,6 +305,6 @@ Git 推送与 stash 仍不包含。
 ## 参考
 
 - [pi RPC 模式](https://pi.dev/docs/latest/rpc)、[RPC 命令](https://pi.dev/docs/latest/rpc-commands)、[JSON 事件流](https://pi.dev/docs/latest/json)、[扩展 UI](https://pi.dev/docs/latest/rpc-extension-ui)
-- 本机同版本文档：`~/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/docs/`
+- 本机同版本文档：`~/.pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/docs/`
 - [pi-gpui（Rust + GPUI 的同类实现，macOS/Linux）](https://github.com/bytesbay/pi-gpui)
 - [Tauri 2 前置依赖](https://v2.tauri.app/start/prerequisites/)
