@@ -709,48 +709,8 @@ button.context-ring:hover {
   background: var(--brand);
 }
 
-/* Narrow columns (split view, or a small window) shed some side padding so
-   the text keeps a usable measure. */
 .session-column {
   container-type: inline-size;
-}
-
-@container (max-width: 560px) {
-  .transcript {
-    padding: 20px 16px 16px;
-  }
-
-  .transcript.has-turn-rail {
-    padding-left: 30px;
-  }
-
-  .composer {
-    padding: 6px 10px 12px;
-  }
-
-  .row {
-    margin-bottom: 16px;
-  }
-
-  .bubble.user {
-    max-width: 90%;
-  }
-}
-
-@container (max-width: 300px) {
-  .transcript {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-
-  .composer {
-    padding-left: 6px;
-    padding-right: 6px;
-  }
-
-  .bubble.user {
-    max-width: 96%;
-  }
 }
 
 /* ---------- right dock ---------- */
@@ -1169,7 +1129,7 @@ body {
 .session-row.active,
 .session-row.file.active {
   background: var(--bg-active);
-  box-shadow: none;
+  box-shadow: inset 2px 0 var(--brand);
   font-weight: 450;
 }
 
@@ -1180,9 +1140,9 @@ body {
 
 .session-row .session-meta {
   flex: none;
-  color: var(--placeholder);
+  color: var(--text-dim);
   font-size: 10.5px;
-  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
 }
 
 /* One slim workspace bar replaces separate tab and toolbar strips. */
@@ -1240,9 +1200,9 @@ body {
 }
 
 .tab.active {
-  background: var(--bg-hover);
+  background: var(--bg-active);
   border: 0;
-  box-shadow: none;
+  box-shadow: inset 0 -2px var(--brand);
   color: var(--text);
   font-weight: 500;
 }
@@ -1260,25 +1220,33 @@ body {
   box-shadow: none;
 }
 
+.tab-dot.busy {
+  background: var(--brand);
+}
+
 .tab-action,
 .tab .session-close {
   width: 18px;
   height: 22px;
   opacity: 0;
+  pointer-events: none;
   font-weight: 400;
 }
 
+.tab.active .session-close,
 .tab:hover .tab-action,
 .tab:focus-within .tab-action,
 .tab:hover .session-close,
 .tab:focus-within .session-close {
   opacity: 0.75;
+  pointer-events: auto;
 }
 
-.tab-action:hover,
-.session-close:hover {
+.tab .tab-action:hover,
+.tab .session-close:hover {
   background: var(--bg-active);
   color: var(--text);
+  opacity: 1;
 }
 
 .tab-new {
@@ -1338,13 +1306,25 @@ body {
 }
 
 /* Conversation: text first; chrome appears on demand. */
-.transcript,
-.transcript.has-turn-rail {
-  padding: 30px max(24px, calc((100% - 760px) / 2)) 20px;
+.session-column {
+  --conversation-width: 720px;
+  --conversation-gutter: max(
+    clamp(12px, 4cqi, 24px),
+    (100cqi - var(--conversation-width)) / 2
+  );
+}
+
+.session-column .transcript,
+.session-column .transcript.has-turn-rail {
+  padding: 28px var(--conversation-gutter) 24px;
+}
+
+.session-column .transcript.has-turn-rail {
+  padding-left: max(34px, var(--conversation-gutter));
 }
 
 .row {
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .bubble.user {
@@ -1418,16 +1398,22 @@ body {
 
 .turn-rail {
   left: 4px;
-  opacity: 0.45;
-  transition: opacity 140ms ease;
 }
 
-.turn-rail:hover {
-  opacity: 1;
+.turn-dot {
+  height: 18px;
+}
+
+.turn-dot-mark {
+  background: color-mix(in srgb, var(--text-dim) 45%, var(--bg));
 }
 
 .turn-dot.active .turn-dot-mark {
-  background: var(--text);
+  background: var(--brand);
+}
+
+.turn-dot.has-error .turn-dot-mark {
+  background: var(--error);
 }
 
 .empty-card {
@@ -1578,8 +1564,8 @@ body {
 }
 
 /* Composer: model, context and send are enough at rest. */
-.composer {
-  padding: 6px max(24px, calc((100% - 760px) / 2)) 14px;
+.session-column .composer {
+  padding: 6px var(--conversation-gutter) 14px;
   background: var(--bg);
 }
 
@@ -1591,7 +1577,7 @@ body {
 }
 
 .composer-card:focus-within {
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--border));
   box-shadow: var(--shadow-composer-focus);
 }
 
@@ -1600,8 +1586,13 @@ body {
 }
 
 .composer-input {
+  min-height: 36px;
   font-size: 13.5px;
   line-height: 1.55;
+}
+
+.composer-input::placeholder {
+  color: var(--text-dim);
 }
 
 .composer-bar {
@@ -1629,7 +1620,7 @@ body {
 
 .composer-footer .model-button {
   min-height: 28px;
-  max-width: 230px;
+  max-width: min(100%, 280px);
   padding: 3px 7px;
   border: 0;
   border-radius: 6px;
@@ -1648,6 +1639,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-footer .model-button::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-top: -2px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
 }
 
 .composer-context-wrap {
@@ -1729,7 +1731,10 @@ body {
 }
 
 .extension-widgets {
-  width: min(760px, calc(100% - 48px));
+  width: min(
+    var(--conversation-width),
+    calc(100% - 2 * var(--conversation-gutter))
+  );
   max-height: 120px;
   margin: 0 auto 4px;
   padding: 6px 10px;
@@ -2057,7 +2062,33 @@ body {
 
 @container (max-width: 420px) {
   .composer-footer .model-button {
-    max-width: 116px;
+    max-width: min(100%, 130px);
+  }
+}
+
+@container (max-width: 560px) {
+  .session-column .transcript,
+  .session-column .transcript.has-turn-rail {
+    padding-top: 20px;
+    padding-bottom: 16px;
+  }
+
+  .session-column .composer {
+    padding-bottom: 12px;
+  }
+
+  .row {
+    margin-bottom: 16px;
+  }
+
+  .bubble.user {
+    max-width: 90%;
+  }
+}
+
+@container (max-width: 300px) {
+  .bubble.user {
+    max-width: 96%;
   }
 }
 

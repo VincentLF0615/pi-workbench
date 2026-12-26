@@ -203,7 +203,13 @@ export function ModelPicker({
         disabled={disabled || !sessionId}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={disabled ? "会话已断开" : "选择模型（Ctrl+Shift+M）"}
+        title={
+          disabled
+            ? "会话已断开"
+            : [model?.name || model?.id, "选择模型（Ctrl+Shift+M）"]
+                .filter(Boolean)
+                .join("\n")
+        }
         aria-label={`选择模型：${model?.name || model?.id || "未选择"}`}
       >
         <span className="model-name">
