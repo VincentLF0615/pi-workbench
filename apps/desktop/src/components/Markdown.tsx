@@ -482,40 +482,43 @@ export function ToolCard({
 
   return (
     <div className={`tool-card tool-${item.state}`}>
-      <button
-        type="button"
+      <div
         className="tool-head"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
         title={duration ? `耗时 ${duration}` : undefined}
       >
-        <span className={`tool-dot tool-dot-${item.state}`} />
-        <span className="tool-name">{item.name}</span>
-        {filePath ? (
-          <span
+        <button
+          type="button"
+          className={`tool-toggle ${filePath ? "has-path" : ""}`}
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+        >
+          <span className={`tool-dot tool-dot-${item.state}`} />
+          <span className="tool-name">{item.name}</span>
+          {!filePath && (
+            <span className="tool-summary">{summarizeArgs(item.args)}</span>
+          )}
+        </button>
+        {filePath && (
+          <button
+            type="button"
             className="tool-summary tool-path"
-            role="link"
-            tabIndex={-1}
             title={`在预览中打开 ${filePath}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              revealInPreview(filePath);
-            }}
+            onClick={() => revealInPreview(filePath)}
           >
             {filePath}
-          </span>
-        ) : (
-          <span className="tool-summary">{summarizeArgs(item.args)}</span>
+          </button>
         )}
-        {item.state !== "ok" && (
-          <span className="tool-meta">
-            {item.state === "running" ? "运行中" : "失败"}
+        <span className="tool-tail">
+          {item.state !== "ok" && (
+            <span className="tool-meta">
+              {item.state === "running" ? "运行中" : "失败"}
+            </span>
+          )}
+          <span className="tool-caret" aria-hidden="true">
+            {open ? "▾" : "▸"}
           </span>
-        )}
-        <span className="tool-caret" aria-hidden="true">
-          {open ? "▾" : "▸"}
         </span>
-      </button>
+      </div>
       {open && (
         <div className="tool-body">
           <div className="tool-section">

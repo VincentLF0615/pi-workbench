@@ -1358,7 +1358,7 @@ body.resizing-cols * {
 /* ---------- right dock, diff colors & preview line numbers ---------- */
 .dock {
   width: 320px;
-  max-width: min(620px, 44%);
+  max-width: min(620px, max(240px, 44%));
   background: var(--bg-raised);
   border-left: 1px solid var(--border-subtle);
 }

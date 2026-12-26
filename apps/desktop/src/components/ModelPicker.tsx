@@ -36,6 +36,7 @@ export function ModelPicker({
   thinkingLevel,
   busy,
   disabled = false,
+  keyboardActive = true,
   onApply,
 }: {
   sessionId: string | null;
@@ -43,6 +44,7 @@ export function ModelPicker({
   thinkingLevel?: string;
   busy: boolean;
   disabled?: boolean;
+  keyboardActive?: boolean;
   onApply: (
     provider: string,
     modelId: string,
@@ -111,6 +113,7 @@ export function ModelPicker({
   }, [disabled, sessionId, load, model?.provider, model?.id, thinkingLevel]);
 
   useEffect(() => {
+    if (!keyboardActive) return;
     const key = (event: KeyboardEvent) => {
       if (
         (event.ctrlKey || event.metaKey) &&
@@ -118,12 +121,14 @@ export function ModelPicker({
         event.key.toLowerCase() === "m"
       ) {
         event.preventDefault();
+        if (document.querySelector('[aria-modal="true"], [role="menu"]'))
+          return;
         show();
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [show]);
+  }, [keyboardActive, show]);
 
   const providers = useMemo(
     () => [...new Set(models.map((entry) => entry.provider))].sort(),

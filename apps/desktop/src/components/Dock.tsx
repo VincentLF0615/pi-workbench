@@ -353,16 +353,22 @@ export function FileTree({
           <div key={node.path}>
             <div
               className={`file-row ${node.is_dir ? "dir" : ""}`}
-              onClick={() =>
-                node.is_dir ? void toggle(node) : onPick(node.path)
-              }
-              onDoubleClick={() => !node.is_dir && onOpen(node.path)}
               title={node.path}
             >
-              <span className="file-caret" aria-hidden="true">
-                {node.is_dir ? (isOpen ? "▾" : "▸") : ""}
-              </span>
-              <span className="file-name">{node.name}</span>
+              <button
+                type="button"
+                className="file-open"
+                aria-expanded={node.is_dir ? isOpen : undefined}
+                onClick={() =>
+                  node.is_dir ? void toggle(node) : onPick(node.path)
+                }
+                onDoubleClick={() => !node.is_dir && onOpen(node.path)}
+              >
+                <span className="file-caret" aria-hidden="true">
+                  {node.is_dir ? (isOpen ? "▾" : "▸") : ""}
+                </span>
+                <span className="file-name">{node.name}</span>
+              </button>
               {onMention && (
                 <button
                   type="button"
@@ -950,12 +956,7 @@ function ChangeRow({
   onOpen: () => void;
 }) {
   return (
-    <div
-      className={`change-row ${active ? "active" : ""}`}
-      onClick={onShow}
-      onDoubleClick={onOpen}
-      title={file.path}
-    >
+    <div className={`change-row ${active ? "active" : ""}`}>
       {onToggle ? (
         <input
           type="checkbox"
@@ -970,9 +971,17 @@ function ChangeRow({
       ) : (
         <span className="change-check change-check-none" aria-hidden="true" />
       )}
-      <span className={`change-status st-${letter}`}>{letter}</span>
-      <span className="change-path">{file.path}</span>
-      {file.old_path && <span className="change-old">← {file.old_path}</span>}
+      <button
+        type="button"
+        className="change-open"
+        onClick={onShow}
+        onDoubleClick={onOpen}
+        title={file.path}
+      >
+        <span className={`change-status st-${letter}`}>{letter}</span>
+        <span className="change-path">{file.path}</span>
+        {file.old_path && <span className="change-old">← {file.old_path}</span>}
+      </button>
     </div>
   );
 }

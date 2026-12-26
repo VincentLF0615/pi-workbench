@@ -58,7 +58,6 @@ export function SessionColumn({
       onMouseDown={onFocus}
     >
       <Transcript
-        key={runtime.info.id}
         sessionId={runtime.info.id}
         items={runtime.transcript}
         busy={runtime.busy}
@@ -72,7 +71,6 @@ export function SessionColumn({
       <ExtensionDialogs requests={runtime.uiRequests} onAnswer={onAnswer} />
       <ExtensionWidgets widgets={runtime.extensionWidgets} />
       <Composer
-        key={runtime.info.id}
         sessionId={runtime.info.id}
         projectDir={runtime.info.projectDir}
         busy={runtime.busy}
@@ -96,6 +94,7 @@ export function SessionColumn({
               disabled={runtime.info.closed || !runtime.state}
               model={runtime.state?.model}
               thinkingLevel={runtime.state?.thinkingLevel}
+              keyboardActive={focused}
               onApply={onConfigureModel}
             />
             {focused && contextControls}

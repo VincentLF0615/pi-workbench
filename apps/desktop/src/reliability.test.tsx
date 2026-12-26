@@ -64,6 +64,7 @@ const mocks = vi.hoisted(() => ({
     openSession: vi.fn(),
     closeSession: vi.fn(),
     switchSession: vi.fn(),
+    searchSessions: vi.fn(),
     listSessions: vi.fn(),
     getSessionStats: vi.fn(),
     getState: vi.fn(),
@@ -163,6 +164,7 @@ import { Markdown, ThinkingBlockView } from "./components/Markdown";
 import {
   ChangesPanel,
   Dock,
+  FileTree,
   PreviewPane,
   describeGitError,
 } from "./components/Dock";
@@ -277,6 +279,7 @@ beforeEach(() => {
   mocks.api.listSessions.mockResolvedValue([base.info]);
   mocks.api.closeSession.mockResolvedValue(undefined);
   mocks.api.switchSession.mockResolvedValue(base);
+  mocks.api.searchSessions.mockResolvedValue([]);
   mocks.api.getSessionStats.mockResolvedValue(base.stats);
   mocks.api.getState.mockResolvedValue(base.state);
   mocks.api.getTree.mockResolvedValue({ tree: [] });
@@ -3837,5 +3840,121 @@ describe("minimal workspace chrome", () => {
     expect(container.querySelectorAll(".tool-card")).toHaveLength(1);
     expect(container.querySelectorAll(".tool-badge")).toHaveLength(0);
     expect(screen.queryByText("完成")).toBeNull();
+  });
+
+  it("opens only the focused split pane's model picker with the keyboard", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    mocks.api.openSession.mockResolvedValueOnce(base).mockResolvedValueOnce({
+      ...base,
+      info: {
+        ...base.info,
+        id: "s2",
+        label: "second",
+        sessionPath: "C:/sessions/second.jsonl",
+      },
+    });
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "会话操作：original" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "在右侧分屏" }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll(".session-column")).toHaveLength(2),
+    );
+
+    fireEvent.keyDown(window, { key: "M", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "选择模型" });
+    expect(screen.getAllByRole("dialog", { name: "选择模型" })).toHaveLength(1);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "选择模型" })).toBeNull();
+  });
+
+  it("keeps the model shortcut from opening over another dialog", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "设置" }));
+    await screen.findByRole("dialog", { name: "设置" });
+    fireEvent.keyDown(window, { key: "M", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByRole("dialog", { name: "选择模型" })).toBeNull();
+  });
+
+  it("does not reuse a session id as sibling React keys", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    render(<App />);
+    await screen.findByLabelText("消息");
+    expect(consoleError.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
+
+  it("shows an explicit empty state after session search completes", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "搜索" }));
+    fireEvent.change(
+      await screen.findByPlaceholderText("搜索你的消息和 pi 的回答"),
+      { target: { value: "no-such-session-content" } },
+    );
+    expect(await screen.findByText("没有找到匹配的会话")).toBeTruthy();
+  });
+
+  it("uses native buttons for file and change rows", async () => {
+    const onOpen = vi.fn();
+    const onPick = vi.fn();
+    const { unmount } = render(
+      <FileTree
+        nodes={[
+          {
+            name: "Cargo.toml",
+            path: "C:/project/Cargo.toml",
+            is_dir: false,
+          },
+        ]}
+        onOpen={onOpen}
+        onPick={onPick}
+      />,
+    );
+    const file = screen.getByRole("button", { name: "Cargo.toml" });
+    fireEvent.click(file);
+    expect(onPick).toHaveBeenCalledWith("C:/project/Cargo.toml");
+    unmount();
+
+    render(
+      <ChangesPanel
+        git={{
+          is_repo: true,
+          branch: "main",
+          files: [{ path: "src/App.tsx", status: "M" }],
+          error: null,
+        }}
+        projectDir="C:/project"
+        onOpen={vi.fn()}
+      />,
+    );
+    const change = document.querySelector(".change-open");
+    expect(change?.tagName).toBe("BUTTON");
+    fireEvent.click(change!);
+    await waitFor(() =>
+      expect(mocks.api.gitDiff).toHaveBeenCalledWith(
+        "C:/project",
+        "src/App.tsx",
+        true,
+      ),
+    );
   });
 });
