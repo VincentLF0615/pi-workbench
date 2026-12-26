@@ -8,8 +8,9 @@ import "./workbench.css";
 import "./polish.css";
 import { invoke } from "@tauri-apps/api/core";
 
-// Temporary diagnostics for release builds, where the webview console is not
-// reachable. Every startup milestone and every error goes to a file.
+// Diagnostics for release builds, where the webview console is not reachable.
+// Startup milestones and errors go to a bounded file (1 MiB, one previous
+// generation kept by the backend).
 const log = (message: string) => {
   void invoke("debug_log", { message }).catch(() => {
     // Diagnostics must never break the app.

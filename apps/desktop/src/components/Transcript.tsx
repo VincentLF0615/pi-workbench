@@ -198,7 +198,6 @@ export function Transcript({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const shellRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
@@ -288,26 +287,6 @@ export function Transcript({
     `${memoryKey}:${opening ? "opening" : empty ? "empty" : "ready"}`,
     scrollRef,
   );
-
-  // Swapping tabs does not take the previous conversation's DOM away.
-  //
-  // A MutationObserver on `.body-main` during a switch shows React removing and
-  // re-inserting the composer, inserting the new shell — and never removing the
-  // old one, so every tab switch used to leave another `.transcript-shell`
-  // stacked in the column (each with its own "回到最新" button, the dock width
-  // and a horizontal scrollbar at its bottom edge). Only one conversation is
-  // ever meant to be shown, so reap the leftovers once this shell is committed,
-  // before the frame is painted.
-  useLayoutEffect(() => {
-    const shell = shellRef.current;
-    const parent = shell?.parentElement;
-    if (!shell || !parent) return;
-    for (const sibling of Array.from(parent.children)) {
-      if (sibling !== shell && sibling.classList.contains("transcript-shell")) {
-        sibling.remove();
-      }
-    }
-  }, []);
 
   // Follow output only while the user remains near the latest message.
   useEffect(() => {
@@ -449,7 +428,7 @@ export function Transcript({
 
   if (opening) {
     return (
-      <div ref={shellRef} className="transcript-shell">
+      <div className="transcript-shell">
         <div
           className="transcript opening"
           aria-busy="true"
@@ -471,7 +450,7 @@ export function Transcript({
 
   if (empty) {
     return (
-      <div ref={shellRef} className="transcript-shell">
+      <div className="transcript-shell">
         <div ref={scrollRef} className="transcript empty">
           <div className="empty-card">
             <h2>开始对话</h2>
@@ -529,7 +508,7 @@ export function Transcript({
   const previewTurn = preview ? turns[preview.index] : undefined;
 
   return (
-    <div ref={shellRef} className="transcript-shell">
+    <div className="transcript-shell">
       <div
         ref={scrollRef}
         className={`transcript${showRail ? " has-turn-rail" : ""}`}

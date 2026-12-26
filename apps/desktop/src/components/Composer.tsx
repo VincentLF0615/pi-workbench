@@ -131,7 +131,7 @@ export function Composer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 220)}px`;
+    el.style.height = `${el.scrollHeight}px`;
   }, [draft.text]);
 
   const change = (next: Draft) => {
@@ -254,7 +254,7 @@ export function Composer({
             placeholder={sessionId ? "输入消息…" : "先打开一个会话"}
             title="Enter 发送 · Shift+Enter 换行 · @ 引用文件"
             value={draft.text}
-            rows={2}
+            rows={1}
             disabled={inputDisabled}
             onChange={(event) => {
               setCaret(

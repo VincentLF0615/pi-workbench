@@ -186,7 +186,10 @@ pub async fn run(
     manual: bool,
 ) -> Result<PiUpdateStatus, String> {
     let (current_hint, external) = {
-        let mut status = state.inner.lock().unwrap();
+        let mut status = state
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let bootstrapping = !status.external && pi_rpc::discover::workbench_cli().is_none();
         if !manual && !status.enabled && !bootstrapping {
             return Ok(status.clone());

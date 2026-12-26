@@ -33,6 +33,16 @@
 
 ## 当前版本：0.1.7（未发布）
 
+- **界面细节**：收窄宽屏对话的阅读栏，让输入框与正文共用页边距；缩短空白输入框，随草稿增高。标签和会话列表有更清晰的选中标记，轮次索引保留淡色未选中态，并凸显当前轮与失败轮。
+
+2026-12-24 **0.1.7 开箱即用与可维护性**：
+
+- **内置/托管副本也能开会话了**：启动会话前用 node 从 pi 的包目录解析扩展加载器 `jiti`（官方安装器的 `bin/pi-launcher.js` 会按 `install/current-version` 找到真实包目录再解析）；解析不到就不传 `--extension` 桥。精简副本的会话照常打开，仅「编辑 / 从这里继续」不可用并在点击时说明原因；完整安装照常传桥，副本日后带上 `jiti` 会自动恢复。显式路径 / `PI_EXECUTABLE` / 项目设置指向精简副本时同样生效。
+- **移除转录区挂载时手动回收同级 DOM 的兜底**（0.1.4 的 workaround）：会话切换完全交给带 key 的 React 卸载，新增「连续 7 次切换只保留一个转录外壳且内容不串」回归测试，并在真实 WebView2 上以 CDP 验收。
+- **文件树隐藏 worktree 的 `.git` 指针文件**：此前只跳过目录，worktree / submodule 项目里 `.git` 文件会漏进文件树。
+- **拆分巨型文件**：`reliability.test.tsx` 按功能拆成多个测试文件；`Panels.tsx` 每个对话框一个文件，原导入路径不变。
+- **一致性修复**：`pi_updates` 里最后一处裸 `lock().unwrap()` 改为中毒恢复；`debug.log` 上限 1 MiB 并保留上一代；prettier 检查覆盖整个 `src` 并进入 CI。
+
 2026-12-21 **0.1.7 界面美化**：整体换成更柔和、留白更多的桌面风格，逻辑不变。
 
 - **浅色主题改为 GitHub Light Fusion**：白色画布、`#EFF2F5` 侧栏与面板、GitHub 蓝强调色，diff 增删色与 Zed 同名主题一致。羊皮纸与深色改为暖色调。
@@ -224,7 +234,7 @@ pwsh -File tools\dev.ps1 remote -- --host user@box --verify     # 同步工作�
 - **启动恢复**：`%APPDATA%\pi-workbench\settings.json` 记录 `last_project` 与 `open_sessions`；启动时优先命令行意图，否则重开上次的会话。关闭标签会同步移除记录
 - **Pi 更新提示**：不显示「测试版本未验证」横幅；仅当 npm 官方源确有新版本、正在拉取/安装或已下载待新会话生效时，在顶栏显示可点击的小胶囊徽标。设置页展示当前来源、当前版本与 npm 最新版
 - **内置 pi 与首次安装**：安装包附带一份 [pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（MIT）。非静默安装时，若检测不到本机 pi（`~/.pi/agent`、npm 全局、工作台托管副本或 PATH），会询问并调用官方 `https://pi.dev/install.ps1` 在独立终端安装；静默安装跳过。运行中没有可用 pi 且有 Node.js 时，会从 npm 官方源拉取并校验正式版。查找顺序：显式路径 → `PI_EXECUTABLE` → 本机官方托管安装（`~/.pi/agent`）→ 工作台托管副本 → 安装包内置副本 → PATH
-- **更新安全**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本并保留最近一个旧版本（工作台自己的这两种副本目前都加载不了 `--extension` 桥，见「已知限制」）。现有会话不中途换进程，新会话使用新版。官方/PATH/npm 等外部安装只检查并展示 npm latest，绝不由工作台覆写文件；用户明确点击更新时通过可见终端运行 `pi update`。
+- **更新安全**：工作台副本放在 `%LOCALAPPDATA%\pi-workbench\pi`；验证 npm SHA-512、包名/版本和入口，运行 `cli.js --version` 烟测后再原子切换。失败时继续使用原副本并保留最近一个旧版本（工作台自己的这两种副本没有扩展加载器，工作台启动它们时不传桥：会话可开，仅回退不可用，见「已知限制」）。现有会话不中途换进程，新会话使用新版。官方/PATH/npm 等外部安装只检查并展示 npm latest，绝不由工作台覆写文件；用户明确点击更新时通过可见终端运行 `pi update`。
 - **打包**：`tools\bundle.ps1` 产出 NSIS（当前用户安装，含简体中文）与 MSI
 
 ## 关键设计
@@ -285,7 +295,7 @@ Git 推送与 stash 仍不包含。
 
 - pi 的 `ctx.ui` 中 `custom()`、`setFooter` 等终端专属能力在 RPC 模式下不可用，界面显示「终端专属」提示而非功能
 - pi 的 RPC 没有「移动会话 leaf」的命令，「编辑」与「从这里继续」依赖随应用下发的 `--extension` 桥；桥文件写不出来时这两个操作会说明缺口，其余功能不受影响。会话树面板本身仍是只读（可分叉）
-- 工作台自己的两种 pi 副本——安装包内置副本，以及应用从 npm 装到 `%LOCALAPPDATA%\pi-workbench\pi` 的托管副本——都只带 `dist` 与 `package.json`，没有扩展加载器（`jiti`），加载不了上面这个 `--extension` 桥；而工作台每次启动都会带上它，所以只用这两种副本时 pi 进程会立刻退出，显示「会话启动失败：the pi connection is closed」。本机有完整安装的 pi（官方安装器的 `~/.pi/agent`、npm 全局、PATH）时不受影响
+- 工作台自己的两种 pi 副本——安装包内置副本，以及应用从 npm 装到 `%LOCALAPPDATA%\pi-workbench\pi` 的托管副本——只带 `dist` 与 `package.json`，没有扩展加载器（`jiti`）。启动会话前工作台会用 node 从 pi 的包目录解析 `jiti`：解析不到就不传 `--extension` 桥，会话照常打开，仅「编辑 / 从这里继续」（会话树回退）不可用，点击时会说明原因；副本日后带上 `jiti` 则自动恢复传桥。完整安装的 pi（官方安装器的 `~/.pi/agent`、npm 全局、PATH）不受影响，回退照常可用
 - 预览区只能编辑不超过预览上限的 UTF-8 文本文件；其他文件只读
 - Git 面板支持按文件/按块暂存、本地提交与本地分支切换/创建；没有推送或 stash
 - Pi 配置卡片是只读的，改动要在外部编辑器里完成，并在新会话中生效

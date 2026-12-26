@@ -135,7 +135,7 @@ The working tree is sent as it stands, uncommitted changes included. The server 
 - Windows only for now; macOS and Linux are not packaged.
 - pi's terminal-only `ctx.ui` calls such as `custom()` and `setFooter` show a "terminal only" notice instead of working.
 - Git push and stash are not included, and pi's configuration files are shown read-only.
-- The two pi copies pi Workbench owns — the bundled one and the managed copy it installs itself — ship without the extension loader (`jiti`) and cannot load the bridge passed with `--extension`, so they cannot open a session yet. A full pi install (the official installer's `~/.pi/agent`, a global npm install) is not affected.
+- The two pi copies pi Workbench owns — the bundled one and the managed copy it installs itself — ship without the extension loader (`jiti`). Before spawning, the workbench asks node to resolve `jiti` from the pi package directory; when it is missing the `--extension` bridge is not passed, so sessions open normally and only rewind ("edit / continue from here") is unavailable, with an explanation on click. A copy that later ships `jiti` gets the bridge back automatically. A full pi install (the official installer's `~/.pi/agent`, a global npm install) is not affected.
 - Stopping a turn recovers queued text but not queued image attachments.
 - Not an official pi client, and not endorsed by pi / Earendil. The app icon was drawn with ChatGPT.
 

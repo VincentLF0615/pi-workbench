@@ -18,7 +18,12 @@ pub fn for_project(project: &Path, executable: Option<PathBuf>) -> LaunchExtras 
     if executable.is_some() {
         extras.executable = executable;
     }
-    extras.extra_args.extend(crate::bridge::extension_args());
+    // Resolve the same installation PiClient::spawn will use, so the bridge
+    // is only passed to a pi that can actually load it.
+    let spec = pi_rpc::discover::discover(extras.executable.as_deref()).ok();
+    extras
+        .extra_args
+        .extend(crate::bridge::extension_args(spec.as_ref()));
     extras
 }
 
