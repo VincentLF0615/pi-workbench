@@ -7,10 +7,21 @@
 #
 # Usage: pwsh -File tools\vendor-pi.ps1
 param(
-    [string]$PiVersion = "1.6.0",
-    [string]$PiIntegrity = "sha512-zX1BVEsshx7A2MRuQ6jfr3RJGWw4Wn+vLq5ZfmlvS1RskhRmByaSZVXH/zcwRrWHO7qPgs98pNCbPOEti/t0fQ=="
+    [string]$PiVersion = "1.12.0",
+    [string]$PiIntegrity = "sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ=="
 )
 $ErrorActionPreference = 'Stop'
+
+# Warn when the pin lags the newest npm release. Shipping an agent older than
+# the one on the rest of the machine is a silent divergence, so surface it here
+# rather than leaving alignment to memory. Deliberately not fatal: a release
+# cut mid-cycle should still build against the reviewed pin.
+$npmLatest = (& npm view "@earendil-works/pi-coding-agent" version 2>$null | Out-String).Trim()
+if ($npmLatest -and $npmLatest -ne $PiVersion) {
+    Write-Warning ("vendor-pi is pinned to $PiVersion but npm latest is $npmLatest. " +
+        "To align: pwsh -File tools\vendor-pi.ps1 -PiVersion $npmLatest " +
+        '-PiIntegrity (npm view "@earendil-works/pi-coding-agent" version dist.integrity)')
+}
 
 if (-not $PiIntegrity.StartsWith('sha512-')) {
     throw 'PiIntegrity must use the sha512-<base64> form'
