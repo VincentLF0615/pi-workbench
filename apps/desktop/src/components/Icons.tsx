@@ -86,6 +86,16 @@ export function IconFolder(props: IconProps) {
   );
 }
 
+export function IconArchive(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="4" width="18" height="4" rx="1" />
+      <path d="M5 8v11h14V8" />
+      <line x1="9" y1="12" x2="15" y2="12" />
+    </Svg>
+  );
+}
+
 export function IconPathInput(props: IconProps) {
   return (
     <Svg {...props}>

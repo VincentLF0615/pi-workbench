@@ -31,9 +31,10 @@
         pi 子进程：node pi-launcher.js --mode rpc [--session ...]
 ```
 
-## 当前版本：0.1.7（未发布）
+## 当前版本：0.1.8（未发布）
 
-- **界面细节**：收窄宽屏对话的阅读栏，让输入框与正文共用页边距；缩短空白输入框，随草稿增高。标签和会话列表有更清晰的选中标记，轮次索引保留淡色未选中态，并凸显当前轮与失败轮。
+- **会话归档与恢复**：历史会话可从右键或 `⋯` 菜单归档，默认列表隐藏但保留原文件；「已归档」分组支持恢复，删除仍经确认并优先进入回收站。
+- **侧栏与布局**：项目名使用文件夹图标和更醒目的加粗标题；字号设置覆盖用户与助手正文，窄窗口保留面板最小宽度和可用的对话留白。
 
 2026-12-24 **0.1.7 开箱即用与可维护性**：
 
@@ -280,8 +281,8 @@ pwsh -File tools\bundle.ps1
 
 产物位于 `E:\pi-workbench-build\release\bundle\`（可通过 `CARGO_TARGET_DIR` 覆盖）：
 
-- `nsis/Pi Workbench_0.1.7_x64-setup.exe`
-- `msi/Pi Workbench_0.1.7_x64_en-US.msi`
+- `nsis/Pi Workbench_0.1.8_x64-setup.exe`
+- `msi/Pi Workbench_0.1.8_x64_en-US.msi`
 
 安装后可从命令行或开始菜单启动，支持 `pi-workbench <目录>` 与 `pi-workbench --session <文件>`。
 

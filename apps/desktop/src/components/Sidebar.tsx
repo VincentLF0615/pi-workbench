@@ -5,7 +5,14 @@ import { api } from "../lib/api";
 import type { ProjectGroupInfo, SessionFileInfo } from "../lib/types";
 import { sessionPathKey, type SessionRuntime } from "../lib/store";
 import piMark from "../assets/pi-mark.png";
-import { IconFolder, IconPathInput, IconPlus, IconSearch } from "./Icons";
+import {
+  IconArchive,
+  IconFolder,
+  IconPathInput,
+  IconPlus,
+  IconSearch,
+} from "./Icons";
+import { Menu, type MenuItem } from "./Panels";
 
 /** A friendly project name: the path's last segment, falling back to the
  * whole path for drive roots like `E:\`. */
@@ -21,15 +28,23 @@ export function Sidebar({
   projects,
   sessions,
   activeId,
+  archivedSessions,
   onOpen,
+  onArchive,
+  onUnarchive,
+  onDelete,
   newSessionProjectDir,
   onNewSession,
 }: {
   projects: ProjectGroupInfo[];
   sessions: SessionRuntime[];
   activeId: string | null;
+  archivedSessions: string[];
   onSelect: (id: string) => void;
   onOpen: (projectDir: string, sessionPath: string, preview?: string) => void;
+  onArchive: (sessionPath: string) => void;
+  onUnarchive: (sessionPath: string) => void;
+  onDelete: (sessionPath: string) => void;
   onClose: (id: string) => void;
   newSessionProjectDir: string | null;
   onNewSession: (projectDir: string) => void;
@@ -40,6 +55,13 @@ export function Sidebar({
   const [newPath, setNewPath] = useState("");
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    session: SessionFileInfo;
+    archived: boolean;
+  } | null>(null);
   const projectInput = useRef<HTMLInputElement>(null);
 
   const revealProjectInput = () => {
@@ -85,17 +107,47 @@ export function Sidebar({
     (session) => session.info.id === activeId,
   )?.info.projectDir;
 
+  const archived = new Set(archivedSessions.map(sessionPathKey));
+  const needle = query.trim().toLowerCase();
+  const matches = (group: ProjectGroupInfo, session: SessionFileInfo) =>
+    !needle ||
+    session.preview.toLowerCase().includes(needle) ||
+    group.cwd.toLowerCase().includes(needle);
+
   const filtered = projects
     .map((group) => ({
       ...group,
       sessions: group.sessions.filter(
         (session) =>
-          !query.trim() ||
-          session.preview.toLowerCase().includes(query.toLowerCase()) ||
-          group.cwd.toLowerCase().includes(query.toLowerCase()),
+          !archived.has(sessionPathKey(session.path)) &&
+          matches(group, session),
       ),
     }))
-    .filter((group) => group.sessions.length > 0 || !query.trim());
+    .filter((group) => group.sessions.length > 0 || !needle);
+  const archivedItems = projects.flatMap((group) =>
+    group.sessions
+      .filter(
+        (session) =>
+          archived.has(sessionPathKey(session.path)) && matches(group, session),
+      )
+      .map((session) => ({ group, session })),
+  );
+  const menuItems: MenuItem[] = menu
+    ? [
+        {
+          label: menu.archived ? "取消归档" : "归档",
+          onSelect: () => {
+            if (menu.archived) onUnarchive(menu.session.path);
+            else onArchive(menu.session.path);
+          },
+        },
+        {
+          label: "删除会话文件",
+          tone: "danger",
+          onSelect: () => onDelete(menu.session.path),
+        },
+      ]
+    : [];
 
   return (
     <aside className="sidebar">
@@ -207,9 +259,9 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-scroll">
-        {filtered.length === 0 && (
+        {filtered.length === 0 && archivedItems.length === 0 && (
           <div className="sidebar-empty">
-            {query.trim() ? "没有匹配" : "暂无会话"}
+            {needle ? "没有匹配" : "暂无会话"}
           </div>
         )}
 
@@ -241,13 +293,44 @@ export function Sidebar({
                       onOpen={() =>
                         onOpen(group.cwd, session.path, session.preview)
                       }
+                      onMenu={(x, y) =>
+                        setMenu({ x, y, session, archived: false })
+                      }
                     />
                   );
                 })}
             </Section>
           );
         })}
+        {archivedItems.length > 0 && (
+          <Section
+            title={`已归档 ${archivedItems.length}`}
+            icon="archive"
+            open={archiveOpen}
+            onToggle={() => setArchiveOpen((open) => !open)}
+          >
+            {archiveOpen &&
+              archivedItems.map(({ group, session }) => {
+                const opened = openByPath.get(sessionPathKey(session.path));
+                return (
+                  <SessionRow
+                    key={session.path}
+                    session={session}
+                    opened={Boolean(opened)}
+                    active={opened?.info.id === activeId}
+                    onOpen={() =>
+                      onOpen(group.cwd, session.path, session.preview)
+                    }
+                    onMenu={(x, y) =>
+                      setMenu({ x, y, session, archived: true })
+                    }
+                  />
+                );
+              })}
+          </Section>
+        )}
       </div>
+      <Menu anchor={menu} items={menuItems} onClose={() => setMenu(null)} />
     </aside>
   );
 }
@@ -259,6 +342,7 @@ function Section({
   open,
   onToggle,
   onQuickNew,
+  icon = "folder",
 }: {
   title: string;
   /** Optional full path shown on hover when `title` is a shortened name. */
@@ -267,6 +351,7 @@ function Section({
   open?: boolean;
   onToggle?: () => void;
   onQuickNew?: () => void;
+  icon?: "folder" | "archive";
 }) {
   const hoverTitle = fullTitle ?? title;
   return (
@@ -279,7 +364,13 @@ function Section({
             onClick={onToggle}
             aria-expanded={open}
           >
-            <span className="caret">{open ? "▾" : "▸"}</span>
+            <span className="project-icon" aria-hidden="true">
+              {icon === "archive" ? (
+                <IconArchive size={15} />
+              ) : (
+                <IconFolder size={15} />
+              )}
+            </span>
             <span className="truncate" title={hoverTitle}>
               {title}
             </span>
@@ -307,6 +398,7 @@ function SessionRow({
   opened,
   active,
   onOpen,
+  onMenu,
 }: {
   session: SessionFileInfo;
   /** A tab already shows this file; clicking only focuses it. */
@@ -314,31 +406,52 @@ function SessionRow({
   /** That tab is the one on screen. */
   active: boolean;
   onOpen: () => void;
+  onMenu: (x: number, y: number) => void;
 }) {
   const date = new Date(session.modifiedAt);
   const when = Number.isFinite(date.getTime()) ? formatWhen(date) : "";
+  const label = session.preview || "（空会话）";
   return (
-    <button
-      type="button"
+    <div
       className={`session-row file${opened ? " open" : ""}${active ? " active" : ""}`}
-      onClick={onOpen}
-      onAuxClick={(event) => {
-        if (event.button === 1) {
-          event.preventDefault();
-          onOpen();
-        }
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
       }}
-      title={`${session.path}\n点击在新标签打开 · 已打开则直接切换`}
     >
-      <span className="session-label truncate">
-        {session.preview || "（空会话）"}
-      </span>
-      {when && (
-        <span className="session-meta" title={session.path}>
-          {when}
-        </span>
-      )}
-    </button>
+      <button
+        type="button"
+        className="session-open"
+        onClick={onOpen}
+        onAuxClick={(event) => {
+          if (event.button === 1) {
+            event.preventDefault();
+            onOpen();
+          }
+        }}
+        title={`${session.path}\n点击在新标签打开 · 已打开则直接切换`}
+      >
+        <span className="session-label truncate">{label}</span>
+        {when && (
+          <span className="session-meta" title={session.path}>
+            {when}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        className="session-menu"
+        aria-label={`会话操作：${label}`}
+        aria-haspopup="menu"
+        title="会话操作"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onMenu(rect.right, rect.bottom);
+        }}
+      >
+        ⋯
+      </button>
+    </div>
   );
 }
 

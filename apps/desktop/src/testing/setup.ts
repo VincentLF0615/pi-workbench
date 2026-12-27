@@ -176,6 +176,7 @@ export const settings: Settings = {
   fontFamily: "",
   sidebarWidth: 300,
   openSessions: [],
+  archivedSessions: [],
   lastProject: null,
   expandTools: false,
   logLevel: "info",

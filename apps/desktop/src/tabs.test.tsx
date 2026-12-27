@@ -486,6 +486,69 @@ describe("tab bar interactions", () => {
     expect(select?.getAttribute("title")).toContain("original");
     expect(select?.getAttribute("title")).toContain("C:/project");
   });
+
+  it("archives, restores and deletes a history session from the sidebar", async () => {
+    mocks.api.getSettings.mockResolvedValue({
+      ...settings,
+      lastProject: "C:/project",
+    });
+    mocks.api.listProjects.mockResolvedValue([
+      {
+        cwd: "C:/project",
+        sessions: [
+          {
+            path: base.info.sessionPath,
+            id: "h1",
+            preview: "原始会话",
+            messageCount: 1,
+            modifiedAt: Date.now(),
+          },
+        ],
+      },
+    ]);
+    render(<App />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "会话操作：原始会话" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "归档" }));
+    const archivedToggle = await screen.findByRole("button", {
+      name: "已归档 1",
+    });
+    expect(document.querySelector(".session-open")).toBeNull();
+    expect(mocks.api.deleteSession).not.toHaveBeenCalled();
+
+    fireEvent.click(archivedToggle);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "会话操作：原始会话" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "取消归档" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "已归档 1" })).toBeNull(),
+    );
+    expect(document.querySelector(".session-open")).not.toBeNull();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "会话操作：原始会话" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "删除会话文件" }),
+    );
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "删除会话文件？",
+    });
+    expect(confirmation.textContent).toContain(base.info.sessionPath);
+    mocks.api.listProjects.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "删除会话" }));
+    await waitFor(() =>
+      expect(mocks.api.deleteSession).toHaveBeenCalledWith(
+        base.info.sessionPath,
+      ),
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".session-open")).toBeNull(),
+    );
+  });
 });
 
 describe("tab scroll memory", () => {

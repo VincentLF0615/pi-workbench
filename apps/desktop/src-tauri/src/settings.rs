@@ -39,6 +39,8 @@ pub struct Settings {
     pub last_project: Option<String>,
     /// Sessions to reopen on launch.
     pub open_sessions: Vec<String>,
+    /// Sessions hidden from the regular sidebar and available under Archived.
+    pub archived_sessions: Vec<String>,
     /// Show tool call details by default.
     pub expand_tools: bool,
     /// Log level for the app's own tracing output.
@@ -83,6 +85,7 @@ impl Default for Settings {
             dock_width: 320,
             last_project: None,
             open_sessions: Vec::new(),
+            archived_sessions: Vec::new(),
             expand_tools: false,
             log_level: "info".to_string(),
             minimize_to_tray: true,
@@ -201,11 +204,14 @@ mod tests {
 
     #[test]
     fn camel_case_field_names_are_accepted() {
-        let parsed: Settings =
-            serde_json::from_str(r#"{"sidebarWidth":420,"openSessions":["a.jsonl"]}"#).unwrap();
+        let parsed: Settings = serde_json::from_str(
+            r#"{"sidebarWidth":420,"openSessions":["a.jsonl"],"archivedSessions":["b.jsonl"]}"#,
+        )
+        .unwrap();
         assert_eq!(parsed.sidebar_width, 420);
         assert_eq!(parsed.dock_width, 320);
         assert_eq!(parsed.open_sessions, vec!["a.jsonl".to_string()]);
+        assert_eq!(parsed.archived_sessions, vec!["b.jsonl".to_string()]);
     }
 
     #[test]

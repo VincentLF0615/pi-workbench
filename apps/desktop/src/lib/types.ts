@@ -475,6 +475,7 @@ export interface Settings {
   dockWidth?: number;
   lastProject: string | null;
   openSessions: string[];
+  archivedSessions: string[];
   expandTools: boolean;
   logLevel: string;
   minimizeToTray: boolean;

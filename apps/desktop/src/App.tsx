@@ -615,10 +615,14 @@ export default function App() {
             projects={store.projects}
             sessions={sessions}
             activeId={activeId}
+            archivedSessions={store.settings?.archivedSessions ?? []}
             onSelect={store.setActiveId}
             onOpen={(projectDir, sessionPath, preview) =>
               void store.openHistorySession(projectDir, sessionPath, preview)
             }
+            onArchive={(path) => void store.archiveSession(path)}
+            onUnarchive={(path) => void store.unarchiveSession(path)}
+            onDelete={setDeletePath}
             onClose={(id) => void store.closeSession(id)}
             newSessionProjectDir={
               active?.info.projectDir ??

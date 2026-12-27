@@ -143,6 +143,8 @@ export interface UseSessionsResult {
   fork: (entryId: string) => Promise<string | null>;
   forkTo: (id: string, entryId: string) => Promise<string | null>;
   clone: () => Promise<void>;
+  archiveSession: (sessionPath: string) => Promise<void>;
+  unarchiveSession: (sessionPath: string) => Promise<void>;
   deleteSession: (sessionPath: string) => Promise<void>;
   switchTo: (sessionPath: string) => Promise<void>;
   loadTree: () => Promise<void>;
@@ -1314,13 +1316,24 @@ export function useSessions(): UseSessionsResult {
   const deleteSession = useCallback(
     async (sessionPath: string) => {
       // Drop any tab that was showing that file, and refresh the sidebar.
+      const key = sessionPathKey(sessionPath);
       const doomed = sessionsRef.current.filter(
-        (runtime) => runtime.info.sessionPath === sessionPath,
+        (runtime) => sessionPathKey(runtime.info.sessionPath) === key,
       );
       for (const runtime of doomed) {
         await closeSession(runtime.info.id);
       }
       await api.deleteSession(sessionPath);
+      setSettings((current) =>
+        current
+          ? {
+              ...current,
+              archivedSessions: current.archivedSessions.filter(
+                (path) => sessionPathKey(path) !== key,
+              ),
+            }
+          : current,
+      );
       setProjects(
         await api.listProjects().then((groups) =>
           groups.map((group) => ({
@@ -1405,6 +1418,41 @@ export function useSessions(): UseSessionsResult {
       const next = { ...(current ?? defaultSettings), ...patchValue };
       return next;
     });
+  }, []);
+
+  const archiveSession = useCallback(
+    async (sessionPath: string) => {
+      const key = sessionPathKey(sessionPath);
+      const doomed = sessionsRef.current.filter(
+        (runtime) => sessionPathKey(runtime.info.sessionPath) === key,
+      );
+      for (const runtime of doomed) {
+        await closeSession(runtime.info.id);
+      }
+      setSettings((current) => {
+        if (!current) return current;
+        const archivedSessions = current.archivedSessions.filter(
+          (path) => sessionPathKey(path) !== key,
+        );
+        archivedSessions.push(sessionPath);
+        return { ...current, archivedSessions };
+      });
+    },
+    [closeSession],
+  );
+
+  const unarchiveSession = useCallback(async (sessionPath: string) => {
+    const key = sessionPathKey(sessionPath);
+    setSettings((current) =>
+      current
+        ? {
+            ...current,
+            archivedSessions: current.archivedSessions.filter(
+              (path) => sessionPathKey(path) !== key,
+            ),
+          }
+        : current,
+    );
   }, []);
 
   // Keep state updates pure and serialize atomic file writes. StrictMode can
@@ -1519,6 +1567,8 @@ export function useSessions(): UseSessionsResult {
     fork,
     forkTo,
     clone,
+    archiveSession,
+    unarchiveSession,
     deleteSession,
     switchTo,
     loadTree,
@@ -1541,6 +1591,7 @@ const defaultSettings: Settings = {
   dockWidth: 320,
   lastProject: null,
   openSessions: [],
+  archivedSessions: [],
   expandTools: false,
   logLevel: "info",
   minimizeToTray: true,

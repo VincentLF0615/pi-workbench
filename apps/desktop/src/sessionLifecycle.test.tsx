@@ -125,6 +125,27 @@ describe("session lifecycle", () => {
       expect(mocks.api.answerUi).toHaveBeenLastCalledWith("s1", reply);
     }
   });
+
+  it("archives and restores a session without deleting its file", async () => {
+    const { result } = renderHook(() => useSessions());
+    await waitFor(() => expect(result.current.settings).not.toBeNull());
+    await act(async () => result.current.openProject("C:/project"));
+
+    await act(async () =>
+      result.current.archiveSession(base.info.sessionPath!),
+    );
+    expect(result.current.sessions).toHaveLength(0);
+    expect(result.current.settings?.archivedSessions).toEqual([
+      base.info.sessionPath,
+    ]);
+    expect(mocks.api.closeSession).toHaveBeenCalledWith("s1");
+    expect(mocks.api.deleteSession).not.toHaveBeenCalled();
+
+    await act(async () =>
+      result.current.unarchiveSession(base.info.sessionPath!),
+    );
+    expect(result.current.settings?.archivedSessions).toEqual([]);
+  });
 });
 
 describe("session completion details", () => {

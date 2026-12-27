@@ -2212,3 +2212,76 @@ body {
     width: 26px;
   }
 }
+
+.sidebar .sidebar-top .sidebar-new-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.sidebar .sidebar-section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 8px 10px 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.sidebar-section-title .project-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-dim);
+}
+
+.session-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-row.file {
+  padding-right: 6px;
+  padding-left: 31px;
+}
+
+.session-menu {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.session-row:hover .session-menu,
+.session-row:focus-within .session-menu {
+  opacity: 1;
+}
+
+.session-menu:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
