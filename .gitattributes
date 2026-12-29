@@ -1,0 +1,7 @@
+# Prettier 3 checks these files with endOfLine "lf". Git for Windows
+# (core.autocrlf=true) would otherwise rewrite LF to CRLF on checkout and
+# fail `npm run format:check` on every frontend file.
+.gitattributes text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
