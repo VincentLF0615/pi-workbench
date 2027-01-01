@@ -6,7 +6,7 @@
 
 本项目**不重写 agent**：界面通过 pi 官方 RPC 模式驱动 `pi`，模型、扩展、技能、登录态、会话文件全部复用终端里的那一套。
 
-**致谢**：本项目的存在完全建立在 [earendil-works/pi](https://github.com/earendil-works/pi)（MIT License，© 2025 Mario Zechner）之上——它是一个极简、可扩展的 agent harness，RPC 协议设计得干净漂亮，才有了这个桌面壳。安装包内附一份 pi（见下方「内置 pi」），其 MIT 许可证原文随包分发（`vendor-pi/LICENSE`，另存于 `docs/third-party/pi-agent-LICENSE.txt`）。
+**致谢**：本项目的存在完全建立在 [earendil-works/pi](https://github.com/earendil-works/pi)（MIT License，© 2026 Earendil Inc.）之上——它是一个极简、可扩展的 agent harness，RPC 协议设计得干净漂亮，才有了这个桌面壳。安装包内附一份 pi（见下方「内置 pi」），其 MIT 许可证原文随包分发（`vendor-pi/LICENSE`，另存于 `docs/third-party/pi-agent-LICENSE.txt`）。
 
 ```
 ┌────────────────────────── React 前端 ──────────────────────────┐
@@ -31,10 +31,11 @@
         pi 子进程：node pi-launcher.js --mode rpc [--session ...]
 ```
 
-## 当前版本：0.1.8（未发布）
+## 当前版本：0.1.8
 
 - **会话归档与恢复**：历史会话可从右键或 `⋯` 菜单归档，默认列表隐藏但保留原文件；「已归档」分组支持恢复，删除仍经确认并优先进入回收站。
 - **侧栏与布局**：项目名使用文件夹图标和更醒目的加粗标题；字号设置覆盖用户与助手正文，窄窗口保留面板最小宽度和可用的对话留白。
+- **内置 pi 升为 1.12.0**：安装包随附的 pi 与当前 npm 正式版一致（此前 0.1.8 的首个安装包仍带 1.6.0，现已重新打包）；vendoring 的 SHA-512 校验、版本校验与许可证同步更新。
 
 2026-12-24 **0.1.7 开箱即用与可维护性**：
 

@@ -4,7 +4,7 @@
 
 A small, native desktop workbench for the [pi coding agent](https://github.com/earendil-works/pi), built with Rust + Tauri 2. Windows first.
 
-**Credits**: this project stands entirely on [earendil-works/pi](https://github.com/earendil-works/pi) (MIT License, © 2025 Mario Zechner) — a minimal, extensible agent harness with a clean RPC protocol. The installer ships a copy of pi (see [Bundled pi](#bundled-pi)); its MIT license travels with it as `vendor-pi/LICENSE`.
+**Credits**: this project stands entirely on [earendil-works/pi](https://github.com/earendil-works/pi) (MIT License, © 2026 Earendil Inc.) — a minimal, extensible agent harness with a clean RPC protocol. The installer ships a copy of pi (see [Bundled pi](#bundled-pi)); its MIT license travels with it as `vendor-pi/LICENSE`.
 
 ## What it is
 
