@@ -178,8 +178,12 @@ describe("preview and command errors", () => {
           ?.getAttribute("title"),
       ).toContain("C:/other"),
     );
-    expect(screen.queryByText(/contents of C:\/project\/edit.txt/)).toBeNull();
-    expect(document.querySelector(".dock-badge")).toBeNull();
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/contents of C:\/project\/edit.txt/),
+      ).toBeNull();
+      expect(document.querySelector(".dock-badge")).toBeNull();
+    });
     await waitFor(() =>
       expect(mocks.api.gitStatus).toHaveBeenCalledWith("C:/other"),
     );
